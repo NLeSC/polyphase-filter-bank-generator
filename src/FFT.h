@@ -3,7 +3,7 @@
 
 // Internal to the library: not part of its interface.
 
-#include "Types.h"
+#include "pfb/Types.h"
 
 #include <fftw3.h>
 

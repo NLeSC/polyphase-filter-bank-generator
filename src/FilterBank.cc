@@ -1,4 +1,4 @@
-#include "FilterBank.h"
+#include "pfb/FilterBank.h"
 #include "FFT.h"
 
 #include <algorithm>

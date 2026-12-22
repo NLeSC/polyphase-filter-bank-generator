@@ -8,11 +8,11 @@
 // Frequencies below are normalized so that 1 is the Nyquist frequency.
 // The prototype filter's cutoff is w = 1 / channels, half a channel width.
 
-#include "FilterBank.h"
-#include "FIR.h"
-#include "PPF.h"
-#include "OversampledPPF.h"
-#include "InversePPF.h"
+#include "pfb/FilterBank.h"
+#include "pfb/FIR.h"
+#include "pfb/PPF.h"
+#include "pfb/OversampledPPF.h"
+#include "pfb/InversePPF.h"
 
 #include <fftw3.h>
 

@@ -1,5 +1,5 @@
-#ifndef FILTER_BANK_H
-#define FILTER_BANK_H
+#ifndef PFB_FILTER_BANK_H
+#define PFB_FILTER_BANK_H
 
 #include <optional>
 #include <span>
@@ -70,4 +70,4 @@ class FilterBank
 
 } // namespace pfb
 
-#endif // FILTER_BANK_H
+#endif // PFB_FILTER_BANK_H

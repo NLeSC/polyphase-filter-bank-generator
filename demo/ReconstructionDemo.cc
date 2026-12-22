@@ -10,9 +10,9 @@
 // With a data file, the reconstruction error for the chirp is written to it as a
 // function of frequency, for plotting with gnuplot (make demo/reconstruction.pdf).
 
-#include "PPF.h"
-#include "OversampledPPF.h"
-#include "InversePPF.h"
+#include "pfb/PPF.h"
+#include "pfb/OversampledPPF.h"
+#include "pfb/InversePPF.h"
 
 #include <algorithm>
 #include <cmath>

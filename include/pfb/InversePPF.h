@@ -1,5 +1,5 @@
-#ifndef INVERSE_PPF_H
-#define INVERSE_PPF_H
+#ifndef PFB_INVERSE_PPF_H
+#define PFB_INVERSE_PPF_H
 
 #include "FilterBank.h"
 #include "Types.h"
@@ -80,4 +80,4 @@ class InversePPF
 
 } // namespace pfb
 
-#endif // INVERSE_PPF_H
+#endif // PFB_INVERSE_PPF_H

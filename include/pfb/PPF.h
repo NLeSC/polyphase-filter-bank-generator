@@ -1,5 +1,5 @@
-#ifndef PPF_H
-#define PPF_H
+#ifndef PFB_PPF_H
+#define PFB_PPF_H
 
 #include "FilterBank.h"
 #include "FIR.h"
@@ -48,4 +48,4 @@ class PPF
 
 } // namespace pfb
 
-#endif // PPF_H
+#endif // PFB_PPF_H

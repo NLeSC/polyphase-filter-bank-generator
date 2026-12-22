@@ -1,5 +1,5 @@
-#ifndef OVERSAMPLED_PPF_H
-#define OVERSAMPLED_PPF_H
+#ifndef PFB_OVERSAMPLED_PPF_H
+#define PFB_OVERSAMPLED_PPF_H
 
 #include "FilterBank.h"
 #include "Types.h"
@@ -58,4 +58,4 @@ class OversampledPPF
 
 } // namespace pfb
 
-#endif // OVERSAMPLED_PPF_H
+#endif // PFB_OVERSAMPLED_PPF_H

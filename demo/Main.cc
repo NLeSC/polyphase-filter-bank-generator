@@ -1,8 +1,8 @@
 // Prints the impulse response of the FIR filter of channel 0 of a filter bank,
 // one value per line, for plotting with gnuplot (make plot).
 
-#include "FilterBank.h"
-#include "FIR.h"
+#include "pfb/FilterBank.h"
+#include "pfb/FIR.h"
 
 #include <cstdlib>
 #include <iostream>

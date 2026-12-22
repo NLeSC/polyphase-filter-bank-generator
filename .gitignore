@@ -1,5 +1,7 @@
 # Build output
 *.o
+*.a
+build/
 polyphase-filter-bank-generator
 tests/run_tests
 demo/reconstruction-demo

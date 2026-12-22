@@ -1,5 +1,5 @@
-#ifndef FIR_H
-#define FIR_H
+#ifndef PFB_FIR_H
+#define PFB_FIR_H
 
 #include "Types.h"
 
@@ -36,4 +36,4 @@ class FIR
 
 } // namespace pfb
 
-#endif // FIR_H
+#endif // PFB_FIR_H

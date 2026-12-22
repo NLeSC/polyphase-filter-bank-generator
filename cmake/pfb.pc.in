@@ -1,0 +1,11 @@
+prefix=@CMAKE_INSTALL_PREFIX@
+libdir=@PFB_PC_LIBDIR@
+includedir=@PFB_PC_INCLUDEDIR@
+
+Name: pfb
+Description: Polyphase filter bank generator: filter design, analysis and synthesis filter banks
+Version: @PROJECT_VERSION@
+Requires.private: fftw3f
+Libs: -L${libdir} -lpfb
+Libs.private: -pthread
+Cflags: -I${includedir}

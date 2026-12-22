@@ -1,0 +1,13 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+
+# A static libpfb needs FFTW and threads at link time; a shared one only threads.
+list(PREPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}")
+find_dependency(FFTW3f)
+list(POP_FRONT CMAKE_MODULE_PATH)
+find_dependency(Threads)
+
+include("${CMAKE_CURRENT_LIST_DIR}/pfbTargets.cmake")
+
+check_required_components(pfb)

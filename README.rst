@@ -53,30 +53,53 @@ dependencies:
 -------------
 
 This code needs a C++20 compiler (for example GCC 10 or newer) and FFTW3. (On Debian / Ubuntu based systems, you can use "sudo apt install libfftw3-dev" to install FFTW3.)
+CMake 3.21 or newer is needed to build and install the library; for a quick build in this directory, make is enough.
 Gnuplot is used to show the output, but this is optional.
 
 Compiling the code:
 -------------------
 
-just type "make". The code should be compiled, and you should now have the demo programs in the demo directory,
-including one called "polyphase-filter-bank-generator".
+The code is a library, pfb (version 0.1.0): public headers in include/pfb, sources in src.
+
+With CMake, to build the library, the tests and the demos, run the tests, and install::
+
+    cmake -S . -B build
+    cmake --build build
+    ctest --test-dir build
+    cmake --install build --prefix /usr/local
+
+Add -DBUILD_SHARED_LIBS=ON for a shared library instead of a static one. The options
+PFB_BUILD_TESTS, PFB_BUILD_DEMOS and PFB_INSTALL turn the parts on and off.
+
+For a quick build in this directory, just type "make". This builds src/libpfb.a and the demo programs in
+the demo directory, including one called "polyphase-filter-bank-generator".
 You can run it as follows: ./demo/polyphase-filter-bank-generator [nrChannels] [nrTaps] [windowType]", 
 where windowType is one of HAMMING, BLACKMAN, GAUSSIAN, KAISER.
 
 Using the code in your own program:
 ----------------------------------
 
-The reusable code is in the main directory:
+The library has these classes, each in its own header in include/pfb (pfb/pfb.h includes them all):
 
-- FilterBank designs the filter weights (FilterBank.h),
-- FIR is a single FIR filter (FIR.h),
-- PPF is a critically sampled polyphase filter bank (PPF.h),
-- OversampledPPF is a filter bank with a configurable hop, for example 2x oversampled (OversampledPPF.h),
-- InversePPF turns the channels back into one time series (InversePPF.h).
+- FilterBank designs the filter weights (pfb/FilterBank.h),
+- FIR is a single FIR filter (pfb/FIR.h),
+- PPF is a critically sampled polyphase filter bank (pfb/PPF.h),
+- OversampledPPF is a filter bank with a configurable hop, for example 2x oversampled (pfb/OversampledPPF.h),
+- InversePPF turns the channels back into one time series (pfb/InversePPF.h).
+
+In a CMake project, after installing pfb (add its prefix to CMAKE_PREFIX_PATH if it isn't a system
+directory)::
+
+    find_package(pfb 0.1 REQUIRED)
+    target_link_libraries(myprogram PRIVATE pfb::pfb)
+
+You can also include this repository in your project with add_subdirectory or FetchContent; then
+only the library is built. Without CMake, use pkg-config: "pkg-config --cflags --libs pfb" (add
+--static for the static library).
 
 For example, to split a signal into 256 channels with 16 taps per channel, 64 frames at a time::
 
-    #include "PPF.h"
+    #include <pfb/PPF.h>
 
     pfb::PPF ppf(256, 16, 64, pfb::WindowType::Kaiser); // nrChannels, nrTaps, nrFramesPerCall, window
     std::vector<pfb::fcomplex> in(64 * 256), out(256 * 64);
@@ -91,12 +114,15 @@ Everything is in the namespace pfb. Invalid arguments and failures are reported 
 exceptions (std::invalid_argument, std::bad_alloc, std::runtime_error); the library prints nothing.
 The filter classes can be moved but not copied. Objects can be created and used in different
 threads; if your own code creates FFTW plans while the library may be doing so, lock
-pfb::detail::fftwPlannerMutex() from FFTWPlannerLock.h, because FFTW's planner is not thread-safe.
+pfb::fftwPlannerMutex() from pfb/FFTWPlannerLock.h, because FFTW's planner is not thread-safe.
+
+Before version 1.0, a new minor version (0.1 to 0.2) may change the interface; a new patch version
+(0.1.0 to 0.1.1) does not. The version is in pfb/version.h (PFB_VERSION_STRING).
 
 Running the tests:
 ------------------
 
-Type "make test". This builds and runs tests/run_tests, which checks:
+Type "make test" (or run ctest in the CMake build directory). This builds and runs tests/run_tests, which checks:
 
 - the filter for each window type against Octave's fir2 (reference data in tests/data),
 - the frequency response of each window type: passband, -6 dB point at the channel edge, and stopband attenuation,
@@ -112,7 +138,7 @@ Type "make demo". This sends known signals (a tone at a channel centre, a tone a
 a chirp across the whole band, and white noise) through a polyphase filter bank and then through
 the inverse filter bank (InversePPF), and reports how exactly the original signal comes out again.
 You can also run it as ./demo/reconstruction-demo [nrChannels nrTaps]. The demo lives in the demo directory;
-the filter banks it uses (OversampledPPF, InversePPF) are in the main directory, for use in your own code.
+the filter banks it uses (OversampledPPF, InversePPF) are part of the library, for use in your own code.
 
 It does this twice, with the same generated filter:
 

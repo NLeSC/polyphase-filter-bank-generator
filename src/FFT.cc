@@ -1,5 +1,5 @@
 #include "FFT.h"
-#include "FFTWPlannerLock.h"
+#include "pfb/FFTWPlannerLock.h"
 
 #include <mutex>
 #include <new>
@@ -21,7 +21,7 @@ FFT::FFT(unsigned size, Direction direction)
   }
 
   {
-    std::lock_guard<std::mutex> lock(fftwPlannerMutex());
+    std::lock_guard<std::mutex> lock(pfb::fftwPlannerMutex());
     plan = fftwf_plan_dft_1d(size, in, out, direction, FFTW_ESTIMATE);
   }
 
@@ -36,7 +36,7 @@ FFT::FFT(unsigned size, Direction direction)
 FFT::~FFT()
 {
   {
-    std::lock_guard<std::mutex> lock(fftwPlannerMutex());
+    std::lock_guard<std::mutex> lock(pfb::fftwPlannerMutex());
     fftwf_destroy_plan(plan);
   }
   fftwf_free(in);
