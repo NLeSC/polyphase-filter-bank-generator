@@ -2,6 +2,9 @@
 *.o
 polyphase-filter-bank-generator
 tests/run_tests
+demo/reconstruction-demo
+demo/reconstruction.data
+demo/reconstruction.pdf
 
 # Editor settings
 .vscode/

@@ -58,8 +58,9 @@ Gnuplot is used to show the output, but this is optional.
 Compiling the code:
 -------------------
 
-just type "make". The code should be compiled, and you should now have an executable called "polyphase-filter-bank-generator".
-You can run the code as follows: ./polyphase-filter-bank-generator [nrChannels] [nrTaps] [windowType]", 
+just type "make". The code should be compiled, and you should now have the demo programs in the demo directory,
+including one called "polyphase-filter-bank-generator".
+You can run it as follows: ./demo/polyphase-filter-bank-generator [nrChannels] [nrTaps] [windowType]", 
 where windowType is one of HAMMING, BLACKMAN, GAUSSIAN, KAISER.
 
 Running the tests:
@@ -69,18 +70,40 @@ Type "make test". This builds and runs tests/run_tests, which checks:
 
 - the filter for each window type against Octave's fir2 (reference data in tests/data),
 - the frequency response of each window type: passband, -6 dB point at the channel edge, and stopband attenuation,
-- the FIR filter and the polyphase filter bank (PPF): the output equals FIR filters followed by a DFT, consecutive blocks continue the same stream, and a test tone lands in the right channel.
+- the FIR filter and the polyphase filter bank (PPF): the output equals FIR filters followed by a DFT, consecutive blocks continue the same stream, and a test tone lands in the right channel,
+- the oversampled filter bank and the inverse filter bank: the signal comes back after a round trip.
 
 The tests need no extra tools. To regenerate the reference data, run "octave --no-gui -q tests/gen_fir2_reference.m"; this needs the Octave signal package.
+
+Reconstruction demo: splitting a signal into channels and back
+---------------------------------------------------------------
+
+Type "make demo". This sends known signals (a tone at a channel centre, a tone at a channel edge,
+a chirp across the whole band, and white noise) through a polyphase filter bank and then through
+the inverse filter bank (InversePPF), and reports how exactly the original signal comes out again.
+You can also run it as ./demo/reconstruction-demo [nrChannels nrTaps]. The demo lives in the demo directory;
+the filter banks it uses (OversampledPPF, InversePPF) are in the main directory, for use in your own code.
+
+It does this twice, with the same generated filter:
+
+- critically sampled (PPF, a new set of channels every nrChannels samples): only signals away from
+  the channel edges come back. At the edges, neighbouring channels alias into each other, and no
+  inverse can undo that. Broadband signals come back with only about 10-13 dB signal-to-error ratio.
+- 2x oversampled (OversampledPPF, a new set of channels every nrChannels / 2 samples): every
+  signal comes back, with about 90-110 dB signal-to-error ratio, at gain 1 and a known delay. The
+  synthesis filter is designed by least squares so that the round trip is a pure delay.
+
+"make demo/reconstruction.pdf" plots the reconstruction error for the chirp against frequency
+(needs gnuplot).
 
 Visualizing the output:
 -----------------------
 
 You can show the filter constants of the filter bank by running "make plot". 
 This will generate a small filter bank with 32 channels, and 16 filter taps per channel, using all different window options. 
-The filter constants are saved to a file called "[WINDOW]-example.data". Next, gnuplot is used to plot the data, saving the result to example.pdf.
+The filter constants are saved to a file called "demo/[WINDOW]-example.data". Next, gnuplot is used to plot the data, saving the result to demo/example.pdf.
 
-.. image:: example.jpg?raw=true
+.. image:: demo/example.jpg?raw=true
 
 
 

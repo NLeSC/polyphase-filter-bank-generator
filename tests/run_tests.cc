@@ -11,6 +11,8 @@
 #include "FilterBank.h"
 #include "FIR.h"
 #include "PPF.h"
+#include "OversampledPPF.h"
+#include "InversePPF.h"
 
 #include <fftw3.h>
 
@@ -452,6 +454,109 @@ static void testPpfSizeChecks()
 }
 
 
+// ------------------------------------------------- OversampledPPF / InversePPF
+
+// With hop == nrChannels, OversampledPPF computes exactly what PPF does.
+static void testOversampledMatchesPpf()
+{
+  const unsigned C = 16, T = 16, F = 32;
+  PPF ppf(C, T, F, false);
+  OversampledPPF oversampled(C, T, C, F);
+  boost::multi_array<fcomplex, 2> a(boost::extents[C][F]), b(boost::extents[C][F]);
+  double maxErr = 0.0, maxVal = 0.0;
+
+  for (unsigned block = 0; block < 3; block++) {
+    vector<fcomplex> in = randomSignal(C * F, 20 + block);
+    ppf.filter(in, a);
+    oversampled.filter(in, b);
+    for (unsigned chan = 0; chan < C; chan++) {
+      for (unsigned t = 0; t < F; t++) {
+        maxErr = max(maxErr, (double) abs(a[chan][t] - b[chan][t]));
+        maxVal = max(maxVal, (double) abs(a[chan][t]));
+      }
+    }
+  }
+  CHECK(maxErr / maxVal < 1e-5, "OversampledPPF with hop = nrChannels differs from PPF by %g", maxErr / maxVal);
+}
+
+
+// Signal-to-error ratio in dB of a round trip through analysis and InversePPF,
+// comparing the output with the input delayed by InversePPF::getDelay().
+template <typename Analysis>
+static double roundTripSnr(Analysis &analysis, InversePPF &inverse, unsigned C, unsigned hop,
+                           unsigned F, const vector<fcomplex> &signal)
+{
+  boost::multi_array<fcomplex, 2> channels(boost::extents[C][F]);
+  vector<fcomplex> in(F * hop), out(F * hop), result;
+
+  for (size_t start = 0; start + in.size() <= signal.size(); start += in.size()) {
+    copy(signal.begin() + start, signal.begin() + start + in.size(), in.begin());
+    analysis.filter(in, channels);
+    inverse.filter(channels, out);
+    result.insert(result.end(), out.begin(), out.end());
+  }
+
+  unsigned delay = inverse.getDelay(), skip = 2 * C * C; // let the filters fill up
+  double power = 0.0, error = 0.0;
+  for (size_t n = delay + skip; n < result.size(); n++) {
+    power += norm(complex<double>(signal[n - delay]));
+    error += norm(complex<double>(result[n]) - complex<double>(signal[n - delay]));
+  }
+  return 10.0 * log10(power / error);
+}
+
+
+// 2x oversampled analysis plus InversePPF gives back any signal, with gain 1
+// and the reported delay (the SNR is measured without fitting either).
+static void testOversampledReconstruction()
+{
+  // Odd tap counts too: then the frame timing modulo 2 * nrChannels differs.
+  const unsigned sizes[][2] = { { 8, 16 }, { 16, 16 }, { 32, 16 }, { 16, 15 } };
+  for (const auto &size : sizes) {
+    const unsigned C = size[0], T = size[1], F = 32;
+    OversampledPPF analysis(C, T, C / 2, F);
+    InversePPF inverse(C, T, C / 2, F);
+    double snr = roundTripSnr(analysis, inverse, C, C / 2, F, randomSignal(C * T * 40, 30));
+    CHECK(snr > 90.0, "%ux%u: white noise comes back with %.1f dB SNR, expected above 90 dB", C, T, snr);
+  }
+}
+
+
+// The critically sampled inverse gives back a tone at a channel centre, but
+// not a signal at a channel edge (aliasing between channels cannot be undone).
+static void testCriticallySampledReconstruction()
+{
+  const unsigned C = 16, T = 16, F = 32, length = C * T * 40;
+  vector<fcomplex> centre(length), edge(length);
+  for (unsigned n = 0; n < length; n++) {
+    centre[n] = polar(1.0f, (float) fmod(2.0 * M_PI * 3.0 / C * n, 2.0 * M_PI));
+    edge[n]   = polar(1.0f, (float) fmod(2.0 * M_PI * 3.5 / C * n, 2.0 * M_PI));
+  }
+
+  PPF ppf(C, T, F, false);
+  InversePPF inverse(C, T, C, F);
+  double snr = roundTripSnr(ppf, inverse, C, C, F, centre);
+  CHECK(snr > 80.0, "tone at a channel centre comes back with %.1f dB SNR, expected above 80 dB", snr);
+
+  PPF ppf2(C, T, F, false);
+  inverse.reset();
+  snr = roundTripSnr(ppf2, inverse, C, C, F, edge);
+  CHECK(snr < 10.0, "tone at a channel edge comes back with %.1f dB SNR; critical sampling should lose it", snr);
+}
+
+
+static void testInversePpfRejectsBadHop()
+{
+  bool thrown = false;
+  try {
+    InversePPF inverse(16, 16, 12, 8); // neither nrChannels nor a divisor of at most nrChannels / 2
+  } catch (const invalid_argument &) {
+    thrown = true;
+  }
+  CHECK(thrown, "InversePPF accepts hop 12 for 16 channels");
+}
+
+
 // -------------------------------------------------------------------- main
 
 int main(int argc, char *argv[])
@@ -472,12 +577,16 @@ int main(int argc, char *argv[])
     { "PPF consecutive blocks",          testPpfBlocksContinue },
     { "PPF channel response",            testPpfChannelResponse },
     { "PPF size checks",                 testPpfSizeChecks },
+    { "OversampledPPF matches PPF",      testOversampledMatchesPpf },
+    { "Oversampled reconstruction",      testOversampledReconstruction },
+    { "Critically sampled reconstruction", testCriticallySampledReconstruction },
+    { "InversePPF rejects bad hop",      testInversePpfRejectsBadHop },
   };
 
   for (auto &test : tests) {
     int before = nrFailures;
     test.run();
-    printf("%-34s %s\n", test.name, nrFailures == before ? "ok" : "FAILED");
+    printf("%-36s %s\n", test.name, nrFailures == before ? "ok" : "FAILED");
   }
 
   printf("\n%d checks, %d failed\n", nrChecks, nrFailures);
