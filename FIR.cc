@@ -1,45 +1,48 @@
 #include "FIR.h"
-#include <math.h>
+
+#include <algorithm>
+#include <stdexcept>
 
 namespace pfb {
 
-
-FIR::FIR()
+FIR::FIR(std::span<const float> weights)
 :
-  taps(0), verbose(false)
+  weights(weights.begin(), weights.end()),
+  delayLine(weights.size())
 {
-  // default constructor for collections
-}
-
-FIR::FIR(const unsigned taps, const bool verbose) : 
-  taps(taps), verbose(verbose), delayLine(taps), weights(taps)
-{
-}
-
-
-void FIR::init(const unsigned taps, const bool verbose) 
-{
-    this->taps = taps;
-    this->verbose = verbose;
-    this->delayLine.resize(taps);
-    this->weights.resize(taps);
-}
-
-
-void FIR::setWeights(const float *newWeights)
-{
-  for (unsigned tap = 0; tap < taps; tap++) {
-    weights[tap] = newWeights[tap];
+  if (weights.empty()) {
+    throw std::invalid_argument("FIR: there must be at least one weight");
   }
 }
 
 
-fcomplex FIR::processNextSample(const fcomplex sample)
+void FIR::setWeights(std::span<const float> newWeights)
+{
+  if (newWeights.size() != weights.size()) {
+    throw std::invalid_argument("FIR::setWeights: the number of weights must stay the same");
+  }
+  std::copy(newWeights.begin(), newWeights.end(), weights.begin());
+}
+
+
+void FIR::reset()
+{
+  std::fill(delayLine.begin(), delayLine.end(), fcomplex(0, 0));
+}
+
+
+unsigned FIR::getNrTaps() const
+{
+  return weights.size();
+}
+
+
+fcomplex FIR::processNextSample(fcomplex sample)
 {
   fcomplex sum = sample * weights[0];
   delayLine[0] = sample;
 
-  for (unsigned tap = taps; -- tap > 0;) {
+  for (unsigned tap = weights.size(); -- tap > 0;) {
     sum += weights[tap] * delayLine[tap];
     delayLine[tap] = delayLine[tap - 1];
   }

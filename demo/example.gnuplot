@@ -58,7 +58,6 @@ set samples 100, 100
 set isosamples 10, 10
 set surface
 unset contour
-set clabel '%8.3g'
 set mapping cartesian
 set datafile separator whitespace
 unset hidden3d
@@ -126,7 +125,6 @@ set lmargin  -1
 set bmargin  -1
 set rmargin  -1
 set tmargin  -1
-set locale "nl_NL.UTF-8"
 set pm3d explicit at s
 set pm3d scansautomatic
 set pm3d interpolate 1,1 flush begin noftriangles nohidden3d corners2color mean

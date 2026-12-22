@@ -45,16 +45,14 @@ static int nrChecks = 0, nrFailures = 0;
 
 static string dataDir = "tests/data";
 
-static const WindowType allWindows[] = { HAMMING, BLACKMAN, GAUSSIAN, KAISER };
-static const char *windowName(WindowType w)
+static const WindowType allWindows[] = { WindowType::Hamming, WindowType::Blackman, WindowType::Gaussian, WindowType::Kaiser };
+
+// Upper case, as in the reference data file names.
+static string windowName(WindowType w)
 {
-  switch (w) {
-  case HAMMING:  return "HAMMING";
-  case BLACKMAN: return "BLACKMAN";
-  case GAUSSIAN: return "GAUSSIAN";
-  case KAISER:   return "KAISER";
-  default:       return "ERROR";
-  }
+  string name = toString(w);
+  for (char &c : name) c = toupper((unsigned char) c);
+  return name;
 }
 
 
@@ -62,10 +60,10 @@ static const char *windowName(WindowType w)
 
 // The prototype filter h[tap * channels + channel], normalized to its centre
 // coefficient. FilterBank stores it as weights[channel][tap].
-static vector<double> prototype(FilterBank &fb)
+static vector<double> prototype(const FilterBank &fb)
 {
   unsigned C = fb.getNrChannels(), T = fb.getNrTaps(), N = C * T;
-  const float *w = fb.getWeights();
+  span<const float> w = fb.getWeights();
   vector<double> h(N);
 
   for (unsigned tap = 0; tap < T; tap++) {
@@ -167,16 +165,16 @@ static void testMatchesOctaveFir2()
       continue;
     }
 
-    FilterBank fb(false, 32, 16, win);
+    FilterBank fb(32, 16, win);
     vector<double> h = prototype(fb);
     // max() below would skip NaN, so check for it first.
-    CHECK(allFinite(h), "%s: weights are not all finite", windowName(win));
+    CHECK(allFinite(h), "%s: weights are not all finite", windowName(win).c_str());
     double maxDiff = 0.0;
     for (unsigned i = 0; i < h.size(); i++) {
       maxDiff = max(maxDiff, fabs(h[i] - ref[i]));
     }
     // Limited by single-precision FFTW and FilterBank's approximate Bessel function.
-    CHECK(maxDiff < 1e-5, "%s: max difference from Octave fir2 is %g", windowName(win), maxDiff);
+    CHECK(maxDiff < 1e-5, "%s: max difference from Octave fir2 is %g", windowName(win).c_str(), maxDiff);
   }
 }
 
@@ -192,9 +190,10 @@ static void testWindowResponses()
   for (unsigned channels : { 32u, 256u }) {
     for (unsigned k = 0; k < 4; k++) {
       WindowType win = allWindows[k];
-      FilterBank fb(false, channels, 16, win);
+      FilterBank fb(channels, 16, win);
       vector<double> h = prototype(fb);
-      const char *name = windowName(win);
+      string nameString = windowName(win);
+      const char *name = nameString.c_str();
 
       CHECK(allFinite(h), "%s %ux16: weights are not all finite", name, channels);
       if (!allFinite(h)) {
@@ -221,7 +220,7 @@ static void testWindowResponses()
 // Kaiser with more than ~131k coefficients used to overflow in 32-bit integers.
 static void testLargeKaiser()
 {
-  FilterBank fb(false, 16384, 16, KAISER); // 262144 coefficients
+  FilterBank fb(16384, 16, WindowType::Kaiser); // 262144 coefficients
   vector<double> h = prototype(fb);
   CHECK(allFinite(h), "16384x16: weights are not all finite");
   if (!allFinite(h)) {
@@ -238,9 +237,9 @@ static void testLargeKaiser()
 static void testSingleChannel()
 {
   for (WindowType win : allWindows) {
-    FilterBank fb(false, 1, 16, win);
+    FilterBank fb(1, 16, win);
     vector<double> h = prototype(fb);
-    CHECK(allFinite(h), "%s 1x16: weights are not all finite", windowName(win));
+    CHECK(allFinite(h), "%s 1x16: weights are not all finite", windowName(win).c_str());
   }
 }
 
@@ -248,7 +247,7 @@ static void testSingleChannel()
 static void testReverseTaps()
 {
   const unsigned C = 8, T = 16;
-  FilterBank original(false, C, T, KAISER), reversed(false, C, T, KAISER);
+  FilterBank original(C, T, WindowType::Kaiser), reversed(C, T, WindowType::Kaiser);
   reversed.reverseTaps();
 
   bool ok = true;
@@ -271,7 +270,7 @@ static void testReverseTaps()
 static void testNegateWeights()
 {
   const unsigned C = 8, T = 16;
-  FilterBank original(false, C, T, KAISER), negated(false, C, T, KAISER);
+  FilterBank original(C, T, WindowType::Kaiser), negated(C, T, WindowType::Kaiser);
   negated.negateWeights(); // used to loop forever and crash
 
   bool ok = true;
@@ -289,38 +288,46 @@ static void testNegateWeights()
 static void testFilterBankInvalidArguments()
 {
   struct { unsigned channels, taps; WindowType window; const char *what; } cases[] = {
-    { 0, 16, KAISER, "0 channels" },
-    { 16, 0, KAISER, "0 taps" },
-    { 16, 16, ERROR, "window type ERROR" },
+    { 0, 16, WindowType::Kaiser, "0 channels" },
+    { 16, 0, WindowType::Kaiser, "0 taps" },
+    { 16, 16, static_cast<WindowType>(42), "an unknown window type" },
   };
 
   for (const auto &c : cases) {
     bool thrown = false;
     try {
-      FilterBank fb(false, c.channels, c.taps, c.window);
+      FilterBank fb(c.channels, c.taps, c.window);
     } catch (const invalid_argument &) {
       thrown = true;
     }
     CHECK(thrown, "FilterBank accepts %s", c.what);
   }
 
-  CHECK(FilterBank::getWindowTypeFromString("KAISER") == KAISER, "\"KAISER\" is not recognised");
-  CHECK(FilterBank::getWindowTypeFromString("FOO") == ERROR, "\"FOO\" is not reported as ERROR");
+  for (WindowType win : allWindows) {
+    CHECK(windowTypeFromString(toString(win)) == win, "\"%s\" is not recognised", toString(win));
+    CHECK(windowTypeFromString(windowName(win).c_str()) == win, "\"%s\" is not recognised", windowName(win).c_str());
+  }
+  CHECK(windowTypeFromString("kaiser") == WindowType::Kaiser, "\"kaiser\" is not recognised");
+  CHECK(!windowTypeFromString("FOO"), "\"FOO\" is recognised");
+  CHECK(!windowTypeFromString("KAISERS") && !windowTypeFromString(""), "a near miss is recognised");
 }
 
 
 // The weights can be read through a const FilterBank, and match the non-const access.
 static void testFilterBankConstAccess()
 {
-  FilterBank fb(false, 8, 16, KAISER);
+  FilterBank fb(8, 16, WindowType::Kaiser);
   const FilterBank &constFb = fb;
 
   CHECK(constFb.getNrChannels() == 8 && constFb.getNrTaps() == 16, "const getters return wrong sizes");
-  CHECK(constFb.getWeights() == fb.getWeights(), "const getWeights() returns different storage");
-  CHECK(constFb.getWeights(3) == fb.getWeights(3), "const getWeights(channel) returns different storage");
+  CHECK(constFb.getWindowType() == WindowType::Kaiser, "the default window is not Kaiser");
+  CHECK(constFb.getWeights().data() == fb.getWeights().data() && constFb.getWeights().size() == 8 * 16,
+        "const getWeights() returns different storage");
+  CHECK(constFb.getWeights(3).data() == fb.getWeights(3).data() && constFb.getWeights(3).size() == 16,
+        "const getWeights(channel) returns different storage");
 
-  vector<float> h = prototypeFilter(constFb);
-  CHECK(h.size() == 8 * 16 && h[1 * 8 + 3] == constFb.getWeights(3)[1], "prototypeFilter reorders the weights wrongly");
+  vector<float> h = constFb.getPrototypeFilter();
+  CHECK(h.size() == 8 * 16 && h[1 * 8 + 3] == constFb.getWeights(3)[1], "getPrototypeFilter reorders the weights wrongly");
 }
 
 
@@ -336,7 +343,7 @@ static void testThreads()
   {
     OversampledPPF analysis(C, T, C / 2, F / 2);
     InversePPF inverse(C, T, C / 2, F / 2);
-    boost::multi_array<fcomplex, 2> channels(boost::extents[C][F / 2]);
+    vector<fcomplex> channels(C * F / 2);
     vector<fcomplex> part(in.begin(), in.begin() + F / 2 * C / 2);
     analysis.filter(part, channels);
     inverse.filter(channels, reference);
@@ -347,11 +354,11 @@ static void testThreads()
   for (unsigned t = 0; t < nrThreads; t++) {
     threads.emplace_back([&, t]() {
       for (unsigned round = 0; round < nrRounds; round++) {
-        FilterBank fb(false, C, T, KAISER);
-        PPF ppf(C, T, F, false);
+        FilterBank fb(C, T, WindowType::Kaiser);
+        PPF ppf(C, T, F);
         OversampledPPF analysis(C, T, C / 2, F / 2);
         InversePPF inverse(C, T, C / 2, F / 2);
-        boost::multi_array<fcomplex, 2> channels(boost::extents[C][F / 2]);
+        vector<fcomplex> channels(C * F / 2);
         vector<fcomplex> part(in.begin(), in.begin() + F / 2 * C / 2), out(F / 2 * C / 2);
         analysis.filter(part, channels);
         inverse.filter(channels, out);
@@ -382,8 +389,7 @@ static void testFirImpulseResponse()
     w[i] = 1.0f + i;
   }
 
-  FIR fir(T, false);
-  fir.setWeights(&w[0]);
+  FIR fir(w);
 
   bool ok = true;
   for (unsigned i = 0; i < T + 4; i++) {
@@ -398,24 +404,28 @@ static void testFirImpulseResponse()
 // ------------------------------------------------------------- PPF tests
 
 // PPF::filter equals FIR filters fed by the commutator, followed by a naive DFT.
-// Odd channel counts check the FFT buffers too.
+// Odd channel counts check the FFT buffers too, other windows the window parameter.
 static void testPpfMatchesReference()
 {
   const unsigned T = 16, S = 33;
+  const struct { unsigned C; WindowType win; } cases[] = {
+    { 3, WindowType::Kaiser }, { 7, WindowType::Kaiser }, { 16, WindowType::Kaiser },
+    { 17, WindowType::Kaiser }, { 64, WindowType::Kaiser },
+    { 16, WindowType::Hamming }, { 16, WindowType::Blackman }, { 16, WindowType::Gaussian },
+  };
 
-  for (unsigned C : { 3u, 7u, 16u, 17u, 64u }) {
-    PPF ppf(C, T, S, false);
+  for (auto [C, win] : cases) {
+    PPF ppf(C, T, S, win);
 
-    FilterBank fb(false, C, T, KAISER);
+    FilterBank fb(C, T, win);
     fb.reverseTaps();
     fb.negateWeights();
-    vector<FIR> firs(C);
+    vector<FIR> firs;
     for (unsigned chan = 0; chan < C; chan++) {
-      firs[chan].init(T, false);
-      firs[chan].setWeights(fb.getWeights(chan));
+      firs.emplace_back(fb.getWeights(chan));
     }
 
-    boost::multi_array<fcomplex, 2> out(boost::extents[C][S]);
+    vector<fcomplex> out(C * S);
     double maxErr = 0.0, maxVal = 0.0;
 
     for (unsigned block = 0; block < 2; block++) { // the second block depends on history
@@ -432,12 +442,12 @@ static void testPpfMatchesReference()
           for (unsigned chan = 0; chan < C; chan++) {
             X += y[chan] * polar(1.0, -2.0 * std::numbers::pi * k * chan / C);
           }
-          maxErr = max(maxErr, abs(X - complex<double>(out[k][t])));
+          maxErr = max(maxErr, abs(X - complex<double>(out[k * S + t])));
           maxVal = max(maxVal, abs(X));
         }
       }
     }
-    CHECK(maxErr / maxVal < 1e-5, "%u channels: relative difference from reference %g", C, maxErr / maxVal);
+    CHECK(maxErr / maxVal < 1e-5, "%u channels, %s window: relative difference from reference %g", C, toString(win), maxErr / maxVal);
   }
 }
 
@@ -448,19 +458,19 @@ static void testPpfBlocksContinue()
   const unsigned C = 16, T = 16, S = 32;
   vector<fcomplex> in = randomSignal(2 * S * C, 7);
 
-  PPF whole(C, T, 2 * S, false);
-  boost::multi_array<fcomplex, 2> outWhole(boost::extents[C][2 * S]);
+  PPF whole(C, T, 2 * S);
+  vector<fcomplex> outWhole(C * 2 * S);
   whole.filter(in, outWhole);
 
-  PPF halves(C, T, S, false);
-  boost::multi_array<fcomplex, 2> outHalf(boost::extents[C][S]);
+  PPF halves(C, T, S);
+  vector<fcomplex> outHalf(C * S);
   bool ok = true;
   for (unsigned half = 0; half < 2; half++) {
     vector<fcomplex> part(in.begin() + half * S * C, in.begin() + (half + 1) * S * C);
     halves.filter(part, outHalf);
     for (unsigned chan = 0; chan < C; chan++) {
       for (unsigned t = 0; t < S; t++) {
-        ok &= abs(outHalf[chan][t] - outWhole[chan][half * S + t]) < 1e-6f;
+        ok &= abs(outHalf[chan * S + t] - outWhole[chan * 2 * S + half * S + t]) < 1e-6f;
       }
     }
   }
@@ -473,9 +483,9 @@ static void testPpfBlocksContinue()
 static vector<double> tonePower(unsigned C, unsigned T, double f)
 {
   const unsigned S = 256;
-  PPF ppf(C, T, S, false);
+  PPF ppf(C, T, S);
   vector<fcomplex> in(S * C);
-  boost::multi_array<fcomplex, 2> out(boost::extents[C][S]);
+  vector<fcomplex> out(C * S);
   vector<double> power(C, 0.0);
 
   for (unsigned block = 0; block < 3; block++) {
@@ -487,7 +497,7 @@ static vector<double> tonePower(unsigned C, unsigned T, double f)
   }
   for (unsigned chan = 0; chan < C; chan++) {
     for (unsigned t = 0; t < S; t++) {
-      power[chan] += norm(out[chan][t]);
+      power[chan] += norm(out[chan * S + t]);
     }
   }
   return power;
@@ -522,8 +532,8 @@ static void testPpfChannelResponse()
 static void testPpfSizeChecks()
 {
   const unsigned C = 4, T = 16, S = 8;
-  PPF ppf(C, T, S, false);
-  boost::multi_array<fcomplex, 2> out(boost::extents[C][S]), wrongOut(boost::extents[C][S + 1]);
+  PPF ppf(C, T, S);
+  vector<fcomplex> out(C * S), wrongOut(C * (S + 1));
 
   bool thrown = false;
   try {
@@ -549,9 +559,9 @@ static void testPpfSizeChecks()
 static void testOversampledMatchesPpf()
 {
   const unsigned C = 16, T = 16, F = 32;
-  PPF ppf(C, T, F, false);
+  PPF ppf(C, T, F);
   OversampledPPF oversampled(C, T, C, F);
-  boost::multi_array<fcomplex, 2> a(boost::extents[C][F]), b(boost::extents[C][F]);
+  vector<fcomplex> a(C * F), b(C * F);
   double maxErr = 0.0, maxVal = 0.0;
 
   for (unsigned block = 0; block < 3; block++) {
@@ -560,8 +570,8 @@ static void testOversampledMatchesPpf()
     oversampled.filter(in, b);
     for (unsigned chan = 0; chan < C; chan++) {
       for (unsigned t = 0; t < F; t++) {
-        maxErr = max(maxErr, (double) abs(a[chan][t] - b[chan][t]));
-        maxVal = max(maxVal, (double) abs(a[chan][t]));
+        maxErr = max(maxErr, (double) abs(a[chan * F + t] - b[chan * F + t]));
+        maxVal = max(maxVal, (double) abs(a[chan * F + t]));
       }
     }
   }
@@ -575,7 +585,7 @@ template <typename Analysis>
 static double roundTripSnr(Analysis &analysis, InversePPF &inverse, unsigned C, unsigned hop,
                            unsigned F, const vector<fcomplex> &signal)
 {
-  boost::multi_array<fcomplex, 2> channels(boost::extents[C][F]);
+  vector<fcomplex> channels(C * F);
   vector<fcomplex> in(F * hop), out(F * hop), result;
 
   for (size_t start = 0; start + in.size() <= signal.size(); start += in.size()) {
@@ -622,12 +632,12 @@ static void testCriticallySampledReconstruction()
     edge[n]   = polar(1.0f, (float) fmod(2.0 * std::numbers::pi * 3.5 / C * n, 2.0 * std::numbers::pi));
   }
 
-  PPF ppf(C, T, F, false);
+  PPF ppf(C, T, F);
   InversePPF inverse(C, T, C, F);
   double snr = roundTripSnr(ppf, inverse, C, C, F, centre);
   CHECK(snr > 80.0, "tone at a channel centre comes back with %.1f dB SNR, expected above 80 dB", snr);
 
-  PPF ppf2(C, T, F, false);
+  PPF ppf2(C, T, F);
   inverse.reset();
   snr = roundTripSnr(ppf2, inverse, C, C, F, edge);
   CHECK(snr < 10.0, "tone at a channel edge comes back with %.1f dB SNR; critical sampling should lose it", snr);
@@ -643,6 +653,123 @@ static void testInversePpfRejectsBadHop()
     thrown = true;
   }
   CHECK(thrown, "InversePPF accepts hop 12 for 16 channels");
+}
+
+
+template <typename Function>
+static bool throwsInvalidArgument(Function function)
+{
+  try {
+    function();
+  } catch (const invalid_argument &) {
+    return true;
+  }
+  return false;
+}
+
+
+// The analysis and synthesis classes take the window type, and with another
+// window than Kaiser they still work together. The reconstruction is limited by
+// the stopband of the prototype: about -56 dB for Hamming, -74 dB for Blackman.
+static void testOtherWindows()
+{
+  const unsigned C = 16, T = 16, F = 32;
+  // Measured: 55.7 and 105.0 dB.
+  const struct { WindowType win; double minSnr; } cases[] = {
+    { WindowType::Hamming, 50.0 }, { WindowType::Blackman, 90.0 },
+  };
+
+  for (auto [win, minSnr] : cases) {
+    PPF ppf(C, T, F, win);
+    OversampledPPF oversampled(C, T, C, F, win);
+    vector<fcomplex> in = randomSignal(C * F, 50), a(C * F), b(C * F);
+    ppf.filter(in, a);
+    oversampled.filter(in, b);
+    double maxErr = 0.0, maxVal = 0.0;
+    for (size_t i = 0; i < a.size(); i++) {
+      maxErr = max(maxErr, (double) abs(a[i] - b[i]));
+      maxVal = max(maxVal, (double) abs(a[i]));
+    }
+    CHECK(maxErr / maxVal < 1e-5, "%s: OversampledPPF with hop = nrChannels differs from PPF by %g",
+          toString(win), maxErr / maxVal);
+
+    OversampledPPF analysis(C, T, C / 2, F, win);
+    InversePPF inverse(C, T, C / 2, F, win);
+    double snr = roundTripSnr(analysis, inverse, C, C / 2, F, randomSignal(C * T * 40, 51));
+    CHECK(snr > minSnr, "%s: white noise comes back with %.1f dB SNR, expected above %.0f dB", toString(win), snr, minSnr);
+  }
+
+  PPF kaiser(C, T, F), hamming(C, T, F, WindowType::Hamming);
+  vector<fcomplex> in = randomSignal(C * F, 52), a(C * F), b(C * F);
+  kaiser.filter(in, a);
+  hamming.filter(in, b);
+  CHECK(a != b, "PPF gives the same output for the Kaiser and Hamming windows");
+}
+
+
+static void testFirChecks()
+{
+  vector<float> w = { 1.0f, 2.0f, 3.0f };
+  CHECK(throwsInvalidArgument([]() { FIR fir{span<const float>{}}; }), "FIR accepts no weights");
+
+  FIR fir(w);
+  CHECK(fir.getNrTaps() == 3, "FIR has %u taps, expected 3", fir.getNrTaps());
+  CHECK(throwsInvalidArgument([&]() { fir.setWeights(vector<float>(4)); }), "setWeights accepts another number of taps");
+
+  fir.processNextSample(fcomplex(5, 0));
+  fir.reset();
+  CHECK(fir.processNextSample(fcomplex(1, 0)) == fcomplex(1, 0) && fir.processNextSample(fcomplex(0, 0)) == fcomplex(2, 0),
+        "reset does not clear the history");
+
+  vector<float> w2 = { 4.0f, 5.0f, 6.0f };
+  fir.setWeights(w2);
+  CHECK(fir.processNextSample(fcomplex(0, 0)) == fcomplex(6, 0), "setWeights does not keep the history");
+}
+
+
+// The filters can be moved, for example into a container; the moved-to object
+// continues the stream.
+template <typename Filter>
+static bool movedFilterContinues(Filter original, Filter fresh, size_t inSize, size_t outSize)
+{
+  vector<fcomplex> in1 = randomSignal(inSize, 60), in2 = randomSignal(inSize, 61);
+  vector<fcomplex> out1(outSize), out2(outSize), expected1(outSize), expected2(outSize);
+
+  fresh.filter(in1, expected1);
+  fresh.filter(in2, expected2);
+
+  original.filter(in1, out1);
+  vector<Filter> filters;
+  filters.push_back(std::move(original));
+  filters[0].filter(in2, out2);
+  return out1 == expected1 && out2 == expected2;
+}
+
+
+static void testMove()
+{
+  const unsigned C = 16, T = 16, F = 8;
+  vector<fcomplex> channels = randomSignal(C * F, 62);
+
+  CHECK(movedFilterContinues(PPF(C, T, F), PPF(C, T, F), C * F, C * F), "a moved PPF does not continue the stream");
+  CHECK(movedFilterContinues(OversampledPPF(C, T, C / 2, F), OversampledPPF(C, T, C / 2, F), C / 2 * F, C * F),
+        "a moved OversampledPPF does not continue the stream");
+  CHECK(movedFilterContinues(InversePPF(C, T, C / 2, F), InversePPF(C, T, C / 2, F), C * F, C / 2 * F),
+        "a moved InversePPF does not continue the stream");
+
+  // Move assignment.
+  InversePPF a(C, T, C / 2, F), b(C, T, C, F);
+  b = std::move(a);
+  CHECK(b.getHop() == C / 2 && b.getDelay() == InversePPF(C, T, C / 2, F).getDelay(), "move assignment does not move");
+}
+
+
+static void testZeroFramesPerCall()
+{
+  CHECK(throwsInvalidArgument([]() { PPF ppf(16, 16, 0); }), "PPF accepts 0 frames per call");
+  CHECK(throwsInvalidArgument([]() { OversampledPPF ppf(16, 16, 8, 0); }), "OversampledPPF accepts 0 frames per call");
+  CHECK(throwsInvalidArgument([]() { InversePPF ppf(16, 16, 8, 0); }), "InversePPF accepts 0 frames per call");
+  CHECK(throwsInvalidArgument([]() { OversampledPPF ppf(16, 0, 8, 4); }), "OversampledPPF accepts 0 taps");
 }
 
 
@@ -672,6 +799,10 @@ int main(int argc, char *argv[])
     { "Oversampled reconstruction",      testOversampledReconstruction },
     { "Critically sampled reconstruction", testCriticallySampledReconstruction },
     { "InversePPF rejects bad hop",      testInversePpfRejectsBadHop },
+    { "Other windows",                   testOtherWindows },
+    { "FIR checks",                      testFirChecks },
+    { "Moving filters",                  testMove },
+    { "Zero frames per call",            testZeroFramesPerCall },
     { "Objects in several threads",      testThreads },
   };
 

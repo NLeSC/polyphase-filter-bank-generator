@@ -39,7 +39,7 @@ template <typename Analysis>
 static vector<fcomplex> roundTrip(Analysis &analysis, InversePPF &synthesis, unsigned nrChannels,
                                   unsigned hop, unsigned nrFrames, const vector<fcomplex> &signal)
 {
-  boost::multi_array<fcomplex, 2> channels(boost::extents[nrChannels][nrFrames]);
+  vector<fcomplex> channels(nrChannels * nrFrames);
   vector<fcomplex> in(nrFrames * hop), out(nrFrames * hop), result;
 
   for (size_t start = 0; start + in.size() <= signal.size(); start += in.size()) {
@@ -132,7 +132,7 @@ int main(int argc, char *argv[])
   for (size_t i = 0; i < signals.size(); i++) {
     const Signal &signal = signals[i];
 
-    PPF ppf(C, nrTaps, nrFrames, false);
+    PPF ppf(C, nrTaps, nrFrames);
     inverseCritical.reset();
     vector<fcomplex> critical = roundTrip(ppf, inverseCritical, C, C, nrFrames, signal.samples);
 

@@ -1,35 +1,39 @@
 #ifndef FIR_H
 #define FIR_H
 
-#include <complex>
+#include "Types.h"
+
+#include <span>
 #include <vector>
-#include "boost/multi_array.hpp"
 
 namespace pfb {
 
-typedef std::complex<float> fcomplex;
-
-class FIR {
+// A FIR filter for a stream of complex samples:
+//   y[n] = sum_k weights[k] x[n - k]
+// so weights[0] multiplies the newest sample. The samples before the first
+// one are zero.
+class FIR
+{
   public:
+    // Throws std::invalid_argument if weights is empty.
+    explicit FIR(std::span<const float> weights);
 
-    // We need a default constructor, since we create vectors of FIR filters. In that case, we have to call init.
-    FIR();
-    void init(const unsigned taps, const bool verbose);
+    // Replaces the weights; keeps the samples seen so far.
+    // Throws std::invalid_argument if the number of weights differs.
+    void setWeights(std::span<const float> weights);
 
-    FIR(const unsigned taps, const bool verbose);
-    void setWeights(const float *weights); // Weights must be an array with size [taps], where the taps are in reverse order.
+    // Forget all samples so far, as if newly constructed.
+    void reset();
 
-    fcomplex processNextSample(const fcomplex sample);
+    unsigned getNrTaps() const;
 
-private:
-    unsigned taps;
-    bool verbose;
+    fcomplex processNextSample(fcomplex sample);
 
-    std::vector<fcomplex> delayLine; // size is nr taps
-
-    std::vector<float> weights; // size is nr taps  
+  private:
+    std::vector<float> weights;      // [nrTaps]
+    std::vector<fcomplex> delayLine; // [nrTaps]: delayLine[k] = x[n - k]
 };
 
 } // namespace pfb
 
-#endif
+#endif // FIR_H

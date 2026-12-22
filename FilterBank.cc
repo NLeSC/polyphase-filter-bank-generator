@@ -1,100 +1,21 @@
 #include "FilterBank.h"
-#include "FFTWPlannerLock.h"
+#include "FFT.h"
 
+#include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <numbers>
-#include <cstring>
-#include <iostream>
-#include <mutex>
-#include <new>
 #include <stdexcept>
 #include <vector>
-
-#include <fftw3.h>
-
-#define fftw_real(x)     ((x)[0])
-#define fftw_imag(x)     ((x)[1])
 
 using namespace std;
 
 namespace pfb {
 
 namespace {
-}
 
-// For documentation on this class, see the header file.
-
-FilterBank::FilterBank(bool verbose, unsigned channels, unsigned taps, WindowType windowType)
-:
-  itsWindowType(windowType), itsNrTaps(taps), itsNrChannels(channels), itsVerbose(verbose)
-{
-  if (channels == 0 || taps == 0) {
-    throw invalid_argument("FilterBank: channels and taps must be at least 1");
-  }
-  generate_filter();
-}
-
-
-unsigned FilterBank::getNrTaps() const
-{
-  return itsNrTaps;
-}
-
-
-unsigned FilterBank::getNrChannels() const
-{
-  return itsNrChannels;
-}
-
-
-float *FilterBank::getWeights(unsigned channel)
-{
-  return &weights[channel*itsNrTaps];
-}
-
-
-const float *FilterBank::getWeights(unsigned channel) const
-{
-  return &weights[channel*itsNrTaps];
-}
-
-
-float *FilterBank::getWeights()
-{
-  return weights.data();
-}
-
-
-const float *FilterBank::getWeights() const
-{
-  return weights.data();
-}
-
-
-WindowType FilterBank::getWindowTypeFromString(const char *s)
-{
-  if(!strcmp(s, "HAMMING")) {
-    return HAMMING;
-  }
-
-  if(!strcmp(s, "BLACKMAN")) {
-    return BLACKMAN;
-  }
-
-  if(!strcmp(s, "GAUSSIAN")) {
-    return GAUSSIAN;
-  }
-
-  if(!strcmp(s, "KAISER")) {
-    return KAISER;
-  }
-
-  return ERROR;
-}
-
-
-// Returns the first power of two higher than n.
-unsigned FilterBank::nextPowerOfTwo(unsigned n)
+// Returns the first power of two higher than or equal to n.
+unsigned nextPowerOfTwo(unsigned n)
 {
   unsigned p;
 
@@ -105,8 +26,8 @@ unsigned FilterBank::nextPowerOfTwo(unsigned n)
 }
 
 
-// hamming window function
-void FilterBank::hamming(unsigned n, double d[])
+// Hamming window function
+void hamming(unsigned n, double d[])
 {
   if (n == 1) {
     d[0] = 1.0;
@@ -116,13 +37,13 @@ void FilterBank::hamming(unsigned n, double d[])
   unsigned m = n - 1;
 
   for (unsigned i = 0; i < n; i++) {
-    d[i] = 0.54 - 0.46 * cos((2.0 * std::numbers::pi * i) / m);
+    d[i] = 0.54 - 0.46 * cos((2.0 * numbers::pi * i) / m);
   }
 }
 
 
-// blackman window function
-void FilterBank::blackman(unsigned n, double d[])
+// Blackman window function
+void blackman(unsigned n, double d[])
 {
   if (n == 1) {
     d[0] = 1.0;
@@ -133,15 +54,15 @@ void FilterBank::blackman(unsigned n, double d[])
 
   for (unsigned i = 0; i < n; i++) {
     double k = (double) i / m;
-    d[i] = 0.42 - 0.5 * cos(2.0 * std::numbers::pi * k) + 0.08 * cos(4.0 * std::numbers::pi * k);
+    d[i] = 0.42 - 0.5 * cos(2.0 * numbers::pi * k) + 0.08 * cos(4.0 * numbers::pi * k);
   }
 }
 
 
-// Guassian window function
+// Gaussian window function
 // Like MATLAB's and Octave's gausswin(n, a): the outermost samples are a
 // standard deviations from the centre, so their value is exp(-a^2 / 2).
-void FilterBank::gaussian(unsigned n, double a, double d[])
+void gaussian(unsigned n, double a, double d[])
 {
   if (n == 1) {
     d[0] = 1.0;
@@ -159,8 +80,8 @@ void FilterBank::gaussian(unsigned n, double a, double d[])
 
 // Compute the modified Bessel function I_0(x) for any real x.
 // This method was taken from the ROOT package, See http://root.cern.ch/root.
-// It was released undet the GNU LESSER GENERAL PUBLIC LICENSE Version 2.1
-double FilterBank::besselI0(double x)
+// It was released under the GNU LESSER GENERAL PUBLIC LICENSE Version 2.1
+double besselI0(double x)
 {
   // Parameters of the polynomial approximation
   const double p1 = 1.0, p2 = 3.5156229, p3 = 3.0899424, p4 = 1.2067492, p5 = 0.2659732, p6 = 3.60768e-2, p7 = 4.5813e-3;
@@ -187,7 +108,7 @@ double FilterBank::besselI0(double x)
 
 
 // Kaiser window function
-void FilterBank::kaiser(unsigned n, double beta, double d[])
+void kaiser(unsigned n, double beta, double d[])
 {
   if (n == 1) {
     d[0] = 1.0;
@@ -203,9 +124,9 @@ void FilterBank::kaiser(unsigned n, double beta, double d[])
 }
 
 
-// One-dimensional interpolation. Interpolate Y, defined at the points X, 
+// One-dimensional interpolation. Interpolate Y, defined at the points X,
 // at N evenly spaced points between 0 and 1. The sample points X must be strictly monotonic
-void FilterBank::interpolate(const double x[], const double y[], unsigned xlen, unsigned n, double result[])
+void interpolate(const double x[], const double y[], unsigned xlen, unsigned n, double result[])
 {
   unsigned nextX = 0;
   unsigned index = 0;
@@ -215,7 +136,7 @@ void FilterBank::interpolate(const double x[], const double y[], unsigned xlen, 
       nextX++;
 
     if (nextX == 0) {
-      throw logic_error("FilterBank::interpolate: x must start at 0");
+      throw logic_error("FilterBank: interpolate: x must start at 0");
     }
 
     double prevXVal = x[nextX - 1];
@@ -240,7 +161,7 @@ void FilterBank::interpolate(const double x[], const double y[], unsigned xlen, 
 // ramp_n: transition width for jumps in filter response
 // defaults to grid_n/20; a wider ramp gives wider transitions
 // but has better stopband characteristics.
-void FilterBank::generate_fir_filter(unsigned n, double w, const double window[], double result[])
+void generateFirFilter(unsigned n, double w, const double window[], double result[])
 {
   // make sure grid is big enough for the window
   // the grid must be at least (n+1)/2
@@ -261,56 +182,32 @@ void FilterBank::generate_fir_filter(unsigned n, double w, const double window[]
   // interpolate between grid points
   interpolate(f, m, 4 /* length of f and m arrays */, grid_n + 1, &grid[0]);
 
-
   // the grid we do an ifft on is:
   // grid appended with grid_n*2 zeros
   // appended with original grid values from indices grid_n..2, i.e., the values in reverse order
   // (note, arrays start at 1 in octave!)
   // the input for the ifft is of size 4*grid_n
   // input = [grid ; zeros(grid_n*2,1) ;grid(grid_n:-1:2)];
-
-  fftwf_complex* cinput = (fftwf_complex*) fftwf_malloc(grid_n * 4 * sizeof(fftwf_complex));
-  fftwf_complex* coutput = (fftwf_complex*) fftwf_malloc(grid_n * 4 * sizeof(fftwf_complex));
-
-  if (cinput == NULL || coutput == NULL) {
-    fftwf_free(cinput);
-    fftwf_free(coutput);
-    throw bad_alloc();
-  }
-
-  // wipe imaginary part
-  for (unsigned i = 0; i < grid_n * 4; i++) {
-    fftw_imag(cinput[i]) = 0.0;
-  }
+  detail::FFT fft(grid_n * 4, detail::FFT::Backward);
+  fcomplex *input = fft.input();
+  const fcomplex *output = fft.output();
 
   // copy first part of grid
   for (unsigned i = 0; i < grid_n + 1; i++) {
-    fftw_real(cinput[i]) = grid[i];
+    input[i] = fcomplex(grid[i], 0.0f);
   }
 
   // append zeros
   for (unsigned i = grid_n + 1; i <= grid_n * 3; i++) {
-    fftw_real(cinput[i]) = 0.0;
+    input[i] = fcomplex(0.0f, 0.0f);
   }
 
   // now append the grid in reverse order
   for (unsigned i = grid_n - 1, index = 0; i >= 1; i --, index ++) {
-    fftw_real(cinput[grid_n * 3 + 1 + index]) = grid[i];
+    input[grid_n * 3 + 1 + index] = fcomplex(grid[i], 0.0f);
   }
 
-
-  fftwf_plan plan;
-  {
-    lock_guard<mutex> lock(detail::fftwPlannerMutex());
-    plan = fftwf_plan_dft_1d(grid_n * 4, cinput, coutput, FFTW_BACKWARD, FFTW_ESTIMATE);
-  }
-  if (plan == NULL) {
-    fftwf_free(cinput);
-    fftwf_free(coutput);
-    throw runtime_error("FilterBank: cannot create FFTW plan");
-  }
-  fftwf_execute(plan);
-
+  fft.execute();
 
   //                        half                   end
   // 1 2       n+1          2(n+1)      3(n+1)     4(n+1)
@@ -323,21 +220,14 @@ void FilterBank::generate_fir_filter(unsigned n, double w, const double window[]
   unsigned index = 0;
 
   for (unsigned i = 4 * grid_n - n; i < 4 * grid_n; i += 2) {
-    result[index] = fftw_real(coutput[i]);
+    result[index] = output[i].real();
     index++;
   }
 
   for (unsigned i = 1; i <= n; i += 2) {
-    result[index] = fftw_real(coutput[i]);
+    result[index] = output[i].real();
     index++;
   }
-
-  {
-    lock_guard<mutex> lock(detail::fftwPlannerMutex());
-    fftwf_destroy_plan(plan);
-  }
-  fftwf_free(cinput);
-  fftwf_free(coutput);
 
   // multiply with window
   for (unsigned i = 0; i <= n; i++) {
@@ -349,115 +239,157 @@ void FilterBank::generate_fir_filter(unsigned n, double w, const double window[]
   for (unsigned i = 0; i <= n; i++) {
     result[i] /= factor;
   }
+}
 
+} // namespace
+
+
+const char *toString(WindowType windowType)
+{
+  switch (windowType) {
+  case WindowType::Hamming:  return "Hamming";
+  case WindowType::Blackman: return "Blackman";
+  case WindowType::Gaussian: return "Gaussian";
+  case WindowType::Kaiser:   return "Kaiser";
+  }
+  return "unknown";
 }
 
 
-// This method initializes the weights array.
-void FilterBank::generate_filter()
+optional<WindowType> windowTypeFromString(string_view name)
 {
-  unsigned n = itsNrChannels * itsNrTaps;
+  for (WindowType type : { WindowType::Hamming, WindowType::Blackman, WindowType::Gaussian, WindowType::Kaiser }) {
+    string_view candidate = toString(type);
+    if (equal(name.begin(), name.end(), candidate.begin(), candidate.end(),
+              [](char a, char b) { return tolower((unsigned char) a) == tolower((unsigned char) b); })) {
+      return type;
+    }
+  }
+  return nullopt;
+}
 
-  if (itsVerbose) {
-    cerr << "generating FIR filter bank with " << itsNrChannels << " channels and " << itsNrTaps << " taps (" << n << " total), using a ";
+
+FilterBank::FilterBank(unsigned nrChannels, unsigned nrTaps, WindowType windowType)
+:
+  nrChannels(nrChannels), nrTaps(nrTaps), windowType(windowType)
+{
+  if (nrChannels == 0 || nrTaps == 0) {
+    throw invalid_argument("FilterBank: nrChannels and nrTaps must be at least 1");
   }
 
+  unsigned n = nrChannels * nrTaps;
   vector<double> window(n);
 
-  switch (itsWindowType) {
-  case HAMMING: {
-    // Use a n-point Hamming window.
-    if (itsVerbose) {
-      cerr << "Hamming window";
-    }
+  switch (windowType) {
+  case WindowType::Hamming:
     hamming(n, &window[0]);
     break;
-  }
-  case BLACKMAN: {
-    // Use a n-point Blackman window.
-    if (itsVerbose) {
-      cerr << "Blackman window";
-    }
+
+  case WindowType::Blackman:
     blackman(n, &window[0]);
     break;
-  }
-  case GAUSSIAN: {
-    // Use a n-point Gaussian window.
-    double alpha = 3.5;
-    if (itsVerbose) {
-      cerr << "Gaussian window with alpha = " << alpha;
-    }
-    gaussian(n, alpha, &window[0]);
+
+  case WindowType::Gaussian:
+    gaussian(n, 3.5 /* alpha */, &window[0]);
     break;
-  }
-  case KAISER: {
-    // Use a n-point Kaiser window.
+
+  case WindowType::Kaiser:
     // The beta parameter is found in matlab / octave with
     // [n,Wn,bta,filtype]=kaiserord([fsin/channels 1.4*fsin/channels],[1 0],[10^(0.5/20) 10^(-91/20)],fsin);
     // where fsin is the sample freq
-    double beta = 9.0695;
-    if (itsVerbose) {
-      cerr << "Kaiser window with beta = " << beta;
-    }
-    kaiser(n, beta, &window[0]);
+    kaiser(n, 9.0695 /* beta */, &window[0]);
     break;
-  }
+
   default:
     throw invalid_argument("FilterBank: unknown window type");
   }
 
-  if (itsVerbose) {
-    cerr << endl;
-  }
-  
-
   vector<double> result(n);
+  generateFirFilter(n - 1, 1.0 / nrChannels, &window[0], &result[0]);
 
-  generate_fir_filter(n - 1, 1.0 / itsNrChannels, &window[0], &result[0]);
-
-  weights.resize(itsNrChannels * itsNrTaps);
+  weights.resize(n);
 
   unsigned index = 0;
-  for (unsigned tap = 0; tap < itsNrTaps; tap++) {
-    for (unsigned channel = 0; channel < itsNrChannels; channel++) {
+  for (unsigned tap = 0; tap < nrTaps; tap++) {
+    for (unsigned channel = 0; channel < nrChannels; channel++) {
       // Correct total power.
       // we use the 256 channel case as a reference, so we
       // multiply by 256, and divide by the number of channels
-      weights[channel*itsNrTaps + tap] = result[index] * 256.0 / itsNrChannels;
+      weights[channel * nrTaps + tap] = result[index] * 256.0 / nrChannels;
       index++;
     }
   }
 }
 
 
-void FilterBank::reverseTaps() {
-  for (unsigned channel = 0; channel < itsNrChannels; channel++) {
-    for (unsigned tap = 0; tap < itsNrTaps/2; tap++) {
-      float tmp = weights[channel*itsNrTaps + itsNrTaps - tap - 1];
-      weights[channel * itsNrTaps + itsNrTaps - tap - 1] = weights[channel * itsNrTaps + tap];
-      weights[channel * itsNrTaps + tap] = tmp;
+unsigned FilterBank::getNrChannels() const
+{
+  return nrChannels;
+}
+
+
+unsigned FilterBank::getNrTaps() const
+{
+  return nrTaps;
+}
+
+
+WindowType FilterBank::getWindowType() const
+{
+  return windowType;
+}
+
+
+span<float> FilterBank::getWeights(unsigned channel)
+{
+  return span<float>(weights).subspan(channel * nrTaps, nrTaps);
+}
+
+
+span<const float> FilterBank::getWeights(unsigned channel) const
+{
+  return span<const float>(weights).subspan(channel * nrTaps, nrTaps);
+}
+
+
+span<float> FilterBank::getWeights()
+{
+  return weights;
+}
+
+
+span<const float> FilterBank::getWeights() const
+{
+  return weights;
+}
+
+
+vector<float> FilterBank::getPrototypeFilter() const
+{
+  vector<float> h(weights.size());
+
+  for (unsigned tap = 0; tap < nrTaps; tap++) {
+    for (unsigned channel = 0; channel < nrChannels; channel++) {
+      h[tap * nrChannels + channel] = weights[channel * nrTaps + tap];
     }
+  }
+  return h;
+}
+
+
+void FilterBank::reverseTaps()
+{
+  for (unsigned channel = 0; channel < nrChannels; channel++) {
+    reverse(weights.begin() + channel * nrTaps, weights.begin() + (channel + 1) * nrTaps);
   }
 }
 
 
-void FilterBank::negateWeights() {
-  for (unsigned tap = 0; tap < itsNrTaps; tap++) {
-    for (unsigned channel = 0; channel < itsNrChannels; channel++) {
-      // Negate all odd channels
-      if (channel % 2 != 0) {
-        weights[channel*itsNrTaps+tap] = -weights[channel*itsNrTaps+tap];
-      }
-    }
-  }
-}
-
-
-// Print the weights array in the natural order, in a format that can be read by gnuplot.
-void FilterBank::printWeights() const {
-  for (unsigned tap = 0; tap < itsNrTaps; tap++) {
-    for (unsigned channel = 0; channel < itsNrChannels; channel++) {
-      cout << weights[channel*itsNrTaps+tap] << endl;
+void FilterBank::negateWeights()
+{
+  for (unsigned channel = 1; channel < nrChannels; channel += 2) {
+    for (float &weight : getWeights(channel)) {
+      weight = -weight;
     }
   }
 }

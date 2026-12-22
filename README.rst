@@ -52,7 +52,7 @@ Please cite this paper if this code is useful to you.
 dependencies:
 -------------
 
-This code needs FFTW3 to run. (On Debian / Ubuntu based systems, you can use "sudo apt install libfftw3-dev" to install it.
+This code needs a C++20 compiler (for example GCC 10 or newer) and FFTW3. (On Debian / Ubuntu based systems, you can use "sudo apt install libfftw3-dev" to install FFTW3.)
 Gnuplot is used to show the output, but this is optional.
 
 Compiling the code:
@@ -66,12 +66,32 @@ where windowType is one of HAMMING, BLACKMAN, GAUSSIAN, KAISER.
 Using the code in your own program:
 ----------------------------------
 
-The reusable code is in the main directory: FilterBank (designs the filter), FIR, PPF, OversampledPPF
-and InversePPF. Everything is in the namespace pfb. Invalid arguments and failures are reported by
-throwing exceptions (std::invalid_argument, std::bad_alloc, std::runtime_error). Objects can be
-created and used in different threads; if your own code creates FFTW plans while the library may be
-doing so, lock pfb::detail::fftwPlannerMutex() from FFTWPlannerLock.h, because FFTW's planner is not
-thread-safe.
+The reusable code is in the main directory:
+
+- FilterBank designs the filter weights (FilterBank.h),
+- FIR is a single FIR filter (FIR.h),
+- PPF is a critically sampled polyphase filter bank (PPF.h),
+- OversampledPPF is a filter bank with a configurable hop, for example 2x oversampled (OversampledPPF.h),
+- InversePPF turns the channels back into one time series (InversePPF.h).
+
+For example, to split a signal into 256 channels with 16 taps per channel, 64 frames at a time::
+
+    #include "PPF.h"
+
+    pfb::PPF ppf(256, 16, 64, pfb::WindowType::Kaiser); // nrChannels, nrTaps, nrFramesPerCall, window
+    std::vector<pfb::fcomplex> in(64 * 256), out(256 * 64);
+    ppf.filter(in, out); // out[channel * 64 + frame]; call again for the next 64 frames
+
+All constructors take nrChannels and nrTaps first, then (for OversampledPPF and InversePPF) the hop,
+then nrFramesPerCall and the window type, which defaults to Kaiser. filter() takes any contiguous
+buffers (std::span), and checks their sizes. The public headers include only the standard library,
+not FFTW.
+
+Everything is in the namespace pfb. Invalid arguments and failures are reported by throwing
+exceptions (std::invalid_argument, std::bad_alloc, std::runtime_error); the library prints nothing.
+The filter classes can be moved but not copied. Objects can be created and used in different
+threads; if your own code creates FFTW plans while the library may be doing so, lock
+pfb::detail::fftwPlannerMutex() from FFTWPlannerLock.h, because FFTW's planner is not thread-safe.
 
 Running the tests:
 ------------------

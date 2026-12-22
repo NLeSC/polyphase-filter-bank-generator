@@ -1,76 +1,71 @@
 #ifndef FILTER_BANK_H
 #define FILTER_BANK_H
 
+#include <optional>
+#include <span>
+#include <string_view>
 #include <vector>
 
 namespace pfb {
 
-enum WindowType { HAMMING, BLACKMAN, GAUSSIAN, KAISER, ERROR };
+// The window that shapes the prototype filter.
+enum class WindowType { Hamming, Blackman, Gaussian, Kaiser };
 
+// "Hamming", "Blackman", "Gaussian" or "Kaiser".
+const char *toString(WindowType windowType);
+
+// The inverse of toString, ignoring case: "kaiser" and "KAISER" also give
+// WindowType::Kaiser. Returns no value for an unknown name.
+std::optional<WindowType> windowTypeFromString(std::string_view name);
+
+
+// The prototype low-pass filter of a polyphase filter bank, split over its
+// channels. The filter has nrChannels * nrTaps coefficients h[n], with its
+// cut-off at 1 / nrChannels of the Nyquist frequency, designed like Octave's
+// fir2(n, [0 w w 1], [1 1 0 0], grid_n, 0, window).
+//
+// Coefficient h[tap * nrChannels + channel] belongs to the FIR filter of that
+// channel: getWeights(channel)[tap].
 class FilterBank
 {
   public:
+    // Throws std::invalid_argument if nrChannels or nrTaps is 0, or if
+    // windowType is not one of the enumerators.
+    FilterBank(unsigned nrChannels, unsigned nrTaps, WindowType windowType = WindowType::Kaiser);
 
-  // This constructor designs a new filter with the specified parameters, and initializes the weights array.
-  // Throws std::invalid_argument if channels or taps is 0 or the window type is not valid.
-  FilterBank(bool verbose, unsigned channels, unsigned taps, WindowType windowType);
+    unsigned getNrChannels() const;
+    unsigned getNrTaps() const;
+    WindowType getWindowType() const;
 
-  unsigned getNrTaps() const;
-  unsigned getNrChannels() const;
+    // The nrTaps weights of one channel.
+    std::span<float> getWeights(unsigned channel);
+    std::span<const float> getWeights(unsigned channel) const;
 
-  float *getWeights(unsigned channel); // returns taps weights
-  const float *getWeights(unsigned channel) const;
-  float *getWeights(); // returns all weights: [nrChannels][taps]
-  const float *getWeights() const;
+    // All weights, [nrChannels][nrTaps].
+    std::span<float> getWeights();
+    std::span<const float> getWeights() const;
 
-  // Reverse the order of the taps. This can be useful, because FIR implementatons might run over the taps backwards for efficiency.
-  // This is the case for the LOFAR telescope, for example.
-  void reverseTaps();
+    // The whole filter in its natural order: h[tap * nrChannels + channel].
+    // It includes the effect of reverseTaps and negateWeights, if called.
+    std::vector<float> getPrototypeFilter() const;
 
+    // Reverse the order of the taps of each channel. FIR implementations that
+    // run over the taps backwards need this; PPF does.
+    void reverseTaps();
 
-  // In CEP, the first subband is from -98 KHz to 98 KHz, rather than from 0 to 195 KHz.
-  // To avoid that the FFT outputs the channels in the wrong order (from 128 to
-  // 255 followed by channels 0 to 127), we multiply each second FFT input by -1.
-  // This is efficiently achieved by negating the FIR filter constants of all
-  // uneven FIR filters.
-  void negateWeights();
+    // Negate the weights of all odd channels. In a PPF this multiplies every
+    // second FFT input by -1, which shifts the output by nrChannels / 2
+    // channels: channel k is then centred at (k - nrChannels / 2) / nrChannels
+    // cycles per sample, so the channels come out in order of frequency.
+    // LOFAR does this.
+    void negateWeights();
 
-  // Print the weights array in the natural order, in a format that can be read by gnuplot.
-  void printWeights() const;
+  private:
+    unsigned nrChannels;
+    unsigned nrTaps;
+    WindowType windowType;
 
-  // Returns ERROR if s is not one of "HAMMING", "BLACKMAN", "GAUSSIAN" or "KAISER".
-  static WindowType getWindowTypeFromString(const char *s);
-
-private:
-  // Hamming window function
-  void hamming(unsigned n, double d[]);
-
-  // Blackman window function
-  void blackman(unsigned n, double d[]);
-
-  // Gaussian window function
-  void gaussian(unsigned n, double a, double d[]);
-
-  // Kaiser window function
-  void kaiser(unsigned n, double beta, double d[]);
-
-  // helper functions
-  double besselI0(double x);
-  void interpolate(const double x[], const double y[], unsigned xlen, unsigned n, double result[]);
-  void generate_fir_filter(unsigned n, double w, const double window[], double result[]);
-  void generate_filter();
-
-  // Returns the first power of two higher than n.
-  unsigned nextPowerOfTwo(unsigned n);
-
-  // The window used for generating the filter, default is KAISER.
-  WindowType itsWindowType;
-
-  const unsigned itsNrTaps;
-  const unsigned itsNrChannels;
-  const bool itsVerbose;
-
-  std::vector<float> weights; // [nrChannels][taps]
+    std::vector<float> weights; // [nrChannels][nrTaps]
 };
 
 } // namespace pfb

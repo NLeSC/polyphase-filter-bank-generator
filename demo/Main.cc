@@ -1,91 +1,54 @@
-#include "FilterBank.h"
-#include "PPF.h"
+// Prints the impulse response of the FIR filter of channel 0 of a filter bank,
+// one value per line, for plotting with gnuplot (make plot).
 
-#include <stdlib.h>
-#include <string.h>
+#include "FilterBank.h"
+#include "FIR.h"
+
+#include <cstdlib>
 #include <iostream>
 
 using namespace std;
 using namespace pfb;
 
 
-int main (int argc, char *argv[])
+int main(int argc, char *argv[])
 {
   unsigned channels = 4;
   unsigned taps = 256;
+  WindowType window = WindowType::Kaiser;
 
-  WindowType window = KAISER;
-  
-  if(argc == 1) {
+  if (argc == 1) {
     ; // use default settings
-  } else if(argc != 4) {
+  } else if (argc != 4) {
     cerr << "Usage: " << argv[0] << " [nrChannels] [nrTaps] [windowType]" << endl;
     cerr << "       where windowType is one of HAMMING, BLACKMAN, GAUSSIAN, KAISER" << endl;
-    return -1;
+    return EXIT_FAILURE;
   } else {
     channels = atoi(argv[1]);
     taps = atoi(argv[2]);
-    window = FilterBank::getWindowTypeFromString(argv[3]);
 
-    if(window == ERROR) {
+    auto type = windowTypeFromString(argv[3]);
+    if (!type) {
       cerr << "WindowType should be one of HAMMING, BLACKMAN, GAUSSIAN, KAISER" << endl;
-      return -1;
+      return EXIT_FAILURE;
     }
+    window = *type;
   }
 
-  FilterBank fb = FilterBank(false, channels, taps, window);
-  //fb.printWeights();
-  fb.reverseTaps();
+  try {
+    FilterBank fb(channels, taps, window);
+    fb.reverseTaps();
 
-  FIR fir(taps, false);
-  fir.setWeights(fb.getWeights(0));
-  fir.processNextSample(fcomplex(1,0));
+    FIR fir(fb.getWeights(0));
+    fir.processNextSample(fcomplex(1, 0));
 
-  for (unsigned i = 1; i < taps; i++)
-  {
-    fcomplex sample = fir.processNextSample(fcomplex(0,0));
-    cerr  << sample.real() << endl;
+    for (unsigned i = 1; i < taps; i++) {
+      cout << fir.processNextSample(fcomplex(0, 0)).real() << endl;
+    }
+  } catch (const exception &e) {
+    cerr << argv[0] << ": " << e.what() << endl;
+    return EXIT_FAILURE;
   }
-  
 
-#if 0
-  // Do some filtering
-  // in = 1D array of size nrSamplesPerIntegration * nrChannels
-  // out = [nrChannels][nrSamplesPerIntegration]
-
-  unsigned nrSamplesPerIntegration = 64;
-  vector<fcomplex> in(nrSamplesPerIntegration * channels);
-  in[0] = fcomplex(1,0.0f);
-/*
-  for(int i=0; i< nrSamplesPerIntegration * channels; i++) {
-    in[i] = fcomplex(i,0.0f);
-    cerr << "i = " << in[i] << endl;
-  }
-*/
-  boost::multi_array<fcomplex, 2> out(boost::extents[channels][nrSamplesPerIntegration]);
-
-  PPF ppf(channels, taps, nrSamplesPerIntegration, false);
-
-  ppf.filter(in, out);
-  for(int i=0; i< nrSamplesPerIntegration; i++) {
-    cerr << "out = " << out[0][i] << endl;
-  }
-#endif
-#if 0
-  ppf.getImpulseResponse(0, response);
-
-  for(int i=0; i<taps; i++) {
-    cerr << response[i].real() << endl;
-  }
-#endif
-
-#if 0
-  vector<complex<float> > response(taps);
-  PPF ppf(channels, taps);
-  ppf.getFrequencyResponse(0, response);
-
-  for(int i=0; i<taps; i+=2) {
-    cerr << response[i].real() << endl;
-  }
-#endif
+  return EXIT_SUCCESS;
 }

@@ -1,17 +1,21 @@
 #ifndef INVERSE_PPF_H
 #define INVERSE_PPF_H
 
-#include "FIR.h"
+#include "FilterBank.h"
+#include "Types.h"
 
-#include <boost/multi_array.hpp>
-#include <fftw3.h>
 #include <complex>
+#include <memory>
+#include <span>
 #include <vector>
 
 namespace pfb {
 
+namespace detail { class FFT; }
+
 // The inverse of a polyphase filter bank (synthesis): turns channels produced
 // by PPF (hop == nrChannels) or OversampledPPF back into one time series.
+// Use the same nrChannels, nrTaps, hop and windowType as for the analysis.
 //
 // For every frame it does an inverse FFT over the channels, multiplies by the
 // synthesis filter and adds the result to the output (overlap-add); each frame
@@ -33,16 +37,21 @@ class InversePPF
   public:
     // synthesisLength is the length of g; 0 means the prototype's length.
     // It is ignored when hop == nrChannels.
+    // Throws std::invalid_argument if nrChannels is not even and positive, if
+    // hop is neither nrChannels nor a divisor of nrChannels of at most
+    // nrChannels / 2, or if nrTaps or nrFramesPerCall is 0.
     InversePPF(unsigned nrChannels, unsigned nrTaps, unsigned hop, unsigned nrFramesPerCall,
-               unsigned synthesisLength = 0);
+               WindowType windowType = WindowType::Kaiser, unsigned synthesisLength = 0);
     ~InversePPF();
 
-    InversePPF(const InversePPF &) = delete;
-    InversePPF &operator=(const InversePPF &) = delete;
+    InversePPF(InversePPF &&) noexcept;
+    InversePPF &operator=(InversePPF &&) noexcept;
 
-    // in = [nrChannels][nrFramesPerCall], as produced by PPF or OversampledPPF
-    // out = 1D array of nrFramesPerCall * hop samples
-    void filter(const boost::multi_array<fcomplex, 2> &in, std::vector<fcomplex> &out);
+    // in:  nrChannels * nrFramesPerCall samples; in[channel * nrFramesPerCall + frame],
+    //      as produced by PPF or OversampledPPF
+    // out: nrFramesPerCall * hop samples
+    // Throws std::invalid_argument if a size is wrong.
+    void filter(std::span<const fcomplex> in, std::span<fcomplex> out);
 
     // Forget all input so far, as if newly constructed (keeps the synthesis filter).
     void reset();
@@ -52,18 +61,21 @@ class InversePPF
 
     const std::vector<double> &getSynthesisFilter() const;
 
+    unsigned getNrChannels() const { return nrChannels; }
+    unsigned getNrTaps() const { return nrTaps; }
+    unsigned getHop() const { return hop; }
+    unsigned getNrFramesPerCall() const { return nrFramesPerCall; }
+
   private:
     void designMatched(const std::vector<double> &h);
     void designLeastSquares(const std::vector<double> &h, unsigned length);
 
-    const unsigned nrChannels, nrTaps, hop, nrFramesPerCall;
+    unsigned nrChannels, nrTaps, hop, nrFramesPerCall;
     std::vector<double> synthesis;                 // g
     unsigned delay;
     std::vector<std::complex<double> > overlapAdd; // [g.size()]: output not yet complete
     unsigned long long nrFramesSeen;
-
-    fftwf_complex *fftIn, *fftOut;                 // from fftwf_malloc, [nrChannels] each
-    fftwf_plan plan;
+    std::unique_ptr<detail::FFT> fft;
 };
 
 } // namespace pfb

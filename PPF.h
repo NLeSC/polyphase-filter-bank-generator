@@ -3,41 +3,47 @@
 
 #include "FilterBank.h"
 #include "FIR.h"
+#include "Types.h"
 
-#include <boost/multi_array.hpp>
-#include <fftw3.h>
-
+#include <memory>
+#include <span>
+#include <vector>
 
 namespace pfb {
 
+namespace detail { class FFT; }
+
+// A critically sampled polyphase filter bank (analysis): it splits a stream of
+// complex samples into nrChannels channels, producing one sample per channel
+// for every nrChannels input samples (a frame).
+//
+// Channel k is centred at (k - nrChannels / 2) / nrChannels cycles per sample.
+// Consecutive calls of filter() continue the same stream; the input before the
+// first call is zero.
 class PPF
 {
   public:
-    PPF(unsigned nrChannels, unsigned nrTaps, unsigned nrSamplesPerIntegration, bool verbose);
+    // Throws std::invalid_argument if nrChannels, nrTaps or nrFramesPerCall is 0.
+    PPF(unsigned nrChannels, unsigned nrTaps, unsigned nrFramesPerCall,
+        WindowType windowType = WindowType::Kaiser);
     ~PPF();
 
-    // A PPF owns FFTW buffers and a plan, so it can't be copied.
-    PPF(const PPF &) = delete;
-    PPF &operator=(const PPF &) = delete;
+    PPF(PPF &&) noexcept;
+    PPF &operator=(PPF &&) noexcept;
 
-   // in = 1D array of size nrSamplesPerIntegration * nrChannels
-   // out = [nrChannels][nrSamplesPerIntegration]
-   void filter(const std::vector<fcomplex> &in, boost::multi_array<fcomplex, 2> &out); 
+    // in:  nrFramesPerCall * nrChannels samples
+    // out: nrChannels * nrFramesPerCall samples; out[channel * nrFramesPerCall + frame]
+    // Throws std::invalid_argument if a size is wrong.
+    void filter(std::span<const fcomplex> in, std::span<fcomplex> out);
+
+    unsigned getNrChannels() const { return nrChannels; }
+    unsigned getNrTaps() const { return nrTaps; }
+    unsigned getNrFramesPerCall() const { return nrFramesPerCall; }
 
   private:
-    void init_fft(), destroy_fft();
- 
-    const unsigned nrSamplesPerIntegration;
-    const unsigned nrChannels;
-    const unsigned nrTaps;
-    FilterBank     filterBank;
+    unsigned nrChannels, nrTaps, nrFramesPerCall;
     std::vector<FIR> FIRs; // [nrChannels]
-
-    // FFT input and output for one time step, [nrChannels] each. Both come from
-    // fftwf_malloc, so they are aligned for FFTW's SIMD code, and the plan always
-    // runs on these same buffers.
-    fftwf_complex *fftIn, *fftOut;
-    fftwf_plan FFTWPlan;
+    std::unique_ptr<detail::FFT> fft;
 };
 
 } // namespace pfb

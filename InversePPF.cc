@@ -1,21 +1,14 @@
 #include "InversePPF.h"
-#include "FFTWPlannerLock.h"
-#include "FilterBank.h"
-#include "OversampledPPF.h"
+#include "FFT.h"
 
 #include <algorithm>
 #include <cmath>
 #include <numbers>
-#include <mutex>
-#include <new>
 #include <stdexcept>
 
 using namespace std;
 
 namespace pfb {
-
-namespace {
-}
 
 
 // Solves the dense linear system M x = b (M is n x n, row major) by Gaussian
@@ -63,17 +56,14 @@ static vector<double> solve(vector<double> &M, vector<double> &b)
 
 
 InversePPF::InversePPF(unsigned nrChannels, unsigned nrTaps, unsigned hop, unsigned nrFramesPerCall,
-                       unsigned synthesisLength)
+                       WindowType windowType, unsigned synthesisLength)
 :
   nrChannels(nrChannels),
   nrTaps(nrTaps),
   hop(hop),
   nrFramesPerCall(nrFramesPerCall),
   delay(0),
-  nrFramesSeen(0),
-  fftIn(NULL),
-  fftOut(NULL),
-  plan(NULL)
+  nrFramesSeen(0)
 {
   if (nrChannels == 0 || nrChannels % 2 != 0) {
     throw invalid_argument("InversePPF: nrChannels must be even");
@@ -81,9 +71,11 @@ InversePPF::InversePPF(unsigned nrChannels, unsigned nrTaps, unsigned hop, unsig
   if (hop == 0 || (hop != nrChannels && (nrChannels % hop != 0 || 2 * hop > nrChannels))) {
     throw invalid_argument("InversePPF: hop must be nrChannels, or a divisor of nrChannels of at most nrChannels / 2");
   }
+  if (nrFramesPerCall == 0) {
+    throw invalid_argument("InversePPF: nrFramesPerCall must be at least 1");
+  }
 
-  FilterBank filterBank(false, nrChannels, nrTaps, KAISER);
-  vector<float> prototype = prototypeFilter(filterBank);
+  vector<float> prototype = FilterBank(nrChannels, nrTaps, windowType).getPrototypeFilter();
   vector<double> h(prototype.begin(), prototype.end());
 
   if (hop == nrChannels) {
@@ -94,35 +86,13 @@ InversePPF::InversePPF(unsigned nrChannels, unsigned nrTaps, unsigned hop, unsig
 
   overlapAdd.resize(synthesis.size());
 
-  fftIn  = static_cast<fftwf_complex *>(fftwf_malloc(nrChannels * sizeof(fftwf_complex)));
-  fftOut = static_cast<fftwf_complex *>(fftwf_malloc(nrChannels * sizeof(fftwf_complex)));
-  if (fftIn == NULL || fftOut == NULL) {
-    fftwf_free(fftIn);
-    fftwf_free(fftOut);
-    throw bad_alloc();
-  }
-
-  {
-    lock_guard<mutex> lock(detail::fftwPlannerMutex());
-    plan = fftwf_plan_dft_1d(nrChannels, fftIn, fftOut, FFTW_BACKWARD, FFTW_ESTIMATE);
-  }
-  if (plan == NULL) {
-    fftwf_free(fftIn);
-    fftwf_free(fftOut);
-    throw runtime_error("InversePPF: cannot create FFTW plan");
-  }
+  fft = make_unique<detail::FFT>(nrChannels, detail::FFT::Backward);
 }
 
 
-InversePPF::~InversePPF()
-{
-  {
-    lock_guard<mutex> lock(detail::fftwPlannerMutex());
-    fftwf_destroy_plan(plan);
-  }
-  fftwf_free(fftIn);
-  fftwf_free(fftOut);
-}
+InversePPF::~InversePPF() = default;
+InversePPF::InversePPF(InversePPF &&) noexcept = default;
+InversePPF &InversePPF::operator=(InversePPF &&) noexcept = default;
 
 
 void InversePPF::reset()
@@ -235,24 +205,24 @@ void InversePPF::designLeastSquares(const vector<double> &h, unsigned length)
 }
 
 
-void InversePPF::filter(const boost::multi_array<fcomplex, 2> &in, vector<fcomplex> &out)
+void InversePPF::filter(span<const fcomplex> in, span<fcomplex> out)
 {
-  if (in.shape()[0] != nrChannels || in.shape()[1] != nrFramesPerCall) {
-    throw invalid_argument("InversePPF::filter: input must be [nrChannels][nrFramesPerCall]");
+  if (in.size() != (size_t) nrChannels * nrFramesPerCall) {
+    throw invalid_argument("InversePPF::filter: input must have nrChannels * nrFramesPerCall samples");
   }
   if (out.size() != (size_t) nrFramesPerCall * hop) {
     throw invalid_argument("InversePPF::filter: output must have nrFramesPerCall * hop samples");
   }
 
   const unsigned N = nrChannels * nrTaps, period = 2 * nrChannels, length = synthesis.size();
-  fcomplex *fftInData  = reinterpret_cast<fcomplex *>(fftIn);
-  fcomplex *fftOutData = reinterpret_cast<fcomplex *>(fftOut);
+  fcomplex *fftIn = fft->input();
+  const fcomplex *fftOut = fft->output();
 
   for (unsigned frame = 0; frame < nrFramesPerCall; frame++, nrFramesSeen++) {
     for (unsigned chan = 0; chan < nrChannels; chan++) {
-      fftInData[chan] = in[chan][frame];
+      fftIn[chan] = in[chan * nrFramesPerCall + frame];
     }
-    fftwf_execute(plan); // fftOutData[i] = sum_k in[k] exp(2 pi i k i / nrChannels)
+    fft->execute(); // fftOut[i] = sum_k in[k] exp(2 pi i k i / nrChannels)
 
     // This frame covers analysis samples from n = frame * hop + hop - N on.
     // The modulation and the factor (-1)^n depend on n modulo 2 * nrChannels.
@@ -260,7 +230,7 @@ void InversePPF::filter(const boost::multi_array<fcomplex, 2> &in, vector<fcompl
     unsigned idx = (unsigned) (((first % period) + period) % period);
 
     for (unsigned k = 0; k < length; k++) {
-      complex<double> v = fftOutData[idx % nrChannels];
+      complex<double> v = fftOut[idx % nrChannels];
       overlapAdd[k] += synthesis[k] * (idx % 2 == 0 ? v : -v);
       idx = idx + 1 == period ? 0 : idx + 1;
     }

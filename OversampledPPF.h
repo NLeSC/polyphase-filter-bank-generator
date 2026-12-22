@@ -2,13 +2,15 @@
 #define OVERSAMPLED_PPF_H
 
 #include "FilterBank.h"
-#include "FIR.h"
+#include "Types.h"
 
-#include <boost/multi_array.hpp>
-#include <fftw3.h>
+#include <memory>
+#include <span>
 #include <vector>
 
 namespace pfb {
+
+namespace detail { class FFT; }
 
 // A polyphase filter bank (analysis) that produces a new set of channels every
 // `hop` input samples. With hop == nrChannels it is critically sampled and
@@ -16,9 +18,9 @@ namespace pfb {
 // oversampled, which is what makes (near-)perfect reconstruction with
 // InversePPF possible.
 //
-// It uses the same prototype filter as PPF (FilterBank, Kaiser window) and the
-// same channel order: channel k is centred at frequency (k - nrChannels/2) /
-// nrChannels cycles per sample.
+// It uses the same prototype filter as PPF (FilterBank) and the same channel
+// order: channel k is centred at frequency (k - nrChannels/2) / nrChannels
+// cycles per sample.
 //
 // Frame t is computed from the input up to sample n0 = t * hop + hop - 1:
 //   out[k][t] = sum_l h[l] x[n0 - l] (-1)^(n0 - l) exp(-2 pi i k (n0 - l) / nrChannels)
@@ -26,28 +28,33 @@ namespace pfb {
 class OversampledPPF
 {
   public:
-    OversampledPPF(unsigned nrChannels, unsigned nrTaps, unsigned hop, unsigned nrFramesPerCall);
+    // Throws std::invalid_argument if nrChannels is not even and positive, if
+    // hop is not between 1 and nrChannels, or if nrTaps or nrFramesPerCall is 0.
+    OversampledPPF(unsigned nrChannels, unsigned nrTaps, unsigned hop, unsigned nrFramesPerCall,
+                   WindowType windowType = WindowType::Kaiser);
     ~OversampledPPF();
 
-    OversampledPPF(const OversampledPPF &) = delete;
-    OversampledPPF &operator=(const OversampledPPF &) = delete;
+    OversampledPPF(OversampledPPF &&) noexcept;
+    OversampledPPF &operator=(OversampledPPF &&) noexcept;
 
-    // in = 1D array of nrFramesPerCall * hop samples
-    // out = [nrChannels][nrFramesPerCall]
-    void filter(const std::vector<fcomplex> &in, boost::multi_array<fcomplex, 2> &out);
+    // in:  nrFramesPerCall * hop samples
+    // out: nrChannels * nrFramesPerCall samples; out[channel * nrFramesPerCall + frame]
+    // Throws std::invalid_argument if a size is wrong.
+    void filter(std::span<const fcomplex> in, std::span<fcomplex> out);
+
+    unsigned getNrChannels() const { return nrChannels; }
+    unsigned getNrTaps() const { return nrTaps; }
+    unsigned getHop() const { return hop; }
+    unsigned getNrFramesPerCall() const { return nrFramesPerCall; }
 
   private:
-    const unsigned nrChannels, nrTaps, hop, nrFramesPerCall;
+    unsigned nrChannels, nrTaps, hop, nrFramesPerCall;
     std::vector<float> prototype;   // [nrChannels * nrTaps], natural order
     std::vector<fcomplex> history;  // the last nrChannels * nrTaps input samples, oldest first
+    std::vector<fcomplex> folded;   // [nrChannels]
     unsigned long long nrSamplesSeen;
-
-    fftwf_complex *fftIn, *fftOut;  // from fftwf_malloc, [nrChannels] each
-    fftwf_plan plan;
+    std::unique_ptr<detail::FFT> fft;
 };
-
-// The prototype filter of a FilterBank in natural order: h[tap * channels + channel].
-std::vector<float> prototypeFilter(const FilterBank &filterBank);
 
 } // namespace pfb
 
