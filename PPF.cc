@@ -10,7 +10,7 @@ PPF::PPF(unsigned nrChannels, unsigned nrTaps, unsigned nrSamplesPerIntegration,
   nrSamplesPerIntegration(nrSamplesPerIntegration),
   nrChannels(nrChannels),
   nrTaps(nrTaps),
-  filterBank(verbose, nrTaps, nrChannels, KAISER),
+  filterBank(verbose, nrChannels, nrTaps, KAISER),
   FIRs(nrChannels),
   FFTinData(boost::extents[nrTaps - 1 + nrSamplesPerIntegration][nrChannels])
 {
@@ -64,7 +64,7 @@ void PPF::filter(const std::vector<fcomplex> &in, boost::multi_array<fcomplex, 2
 
   std::vector<fcomplex> fftOutData(nrChannels);
 
-  for (int time = 0; time < nrSamplesPerIntegration; time++) {
+  for (unsigned time = 0; time < nrSamplesPerIntegration; time++) {
     fftwf_execute_dft(FFTWPlan,
     (fftwf_complex *) FFTinData[nrTaps - 1 + time].origin(),
     (fftwf_complex *) (void *) &fftOutData[0]);

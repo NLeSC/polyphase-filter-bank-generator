@@ -1,5 +1,5 @@
 CC		= g++
-CC_FLAGS	= -g
+CC_FLAGS	= -g -Wall
 
 CC_SOURCES	= FilterBank.cc FIR.cc PPF.cc Main.cc
 

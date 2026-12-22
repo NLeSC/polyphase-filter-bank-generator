@@ -41,10 +41,10 @@ private:
   void blackman(unsigned n, double d[]);
 
   // Gaussian window function
-  void gaussian(int n, double a, double d[]);
+  void gaussian(unsigned n, double a, double d[]);
 
   // Kaiser window function
-  void kaiser(int n, double beta, double d[]);
+  void kaiser(unsigned n, double beta, double d[]);
 
   // helper functions
   double besselI0(double x);

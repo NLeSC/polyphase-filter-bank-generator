@@ -12,7 +12,6 @@ int main (int argc, char *argv[])
 {
   unsigned channels = 4;
   unsigned taps = 256;
-  unsigned nrSamplesPerIntegration = 64;
 
   WindowType window = KAISER;
   
@@ -41,7 +40,7 @@ int main (int argc, char *argv[])
   fir.setWeights(fb.getWeights(0));
   fir.processNextSample(fcomplex(1,0));
 
-  for (int i = 1; i < taps; i++)
+  for (unsigned i = 1; i < taps; i++)
   {
     fcomplex sample = fir.processNextSample(fcomplex(0,0));
     cerr  << sample.real() << endl;
@@ -53,6 +52,7 @@ int main (int argc, char *argv[])
   // in = 1D array of size nrSamplesPerIntegration * nrChannels
   // out = [nrChannels][nrSamplesPerIntegration]
 
+  unsigned nrSamplesPerIntegration = 64;
   vector<fcomplex> in(nrSamplesPerIntegration * channels);
   in[0] = fcomplex(1,0.0f);
 /*

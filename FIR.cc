@@ -24,7 +24,7 @@ void FIR::init(const unsigned taps, const bool verbose)
 
 void FIR::setWeights(float* newWeights)
 {
-  for (int tap = 0; tap < taps; tap++) {
+  for (unsigned tap = 0; tap < taps; tap++) {
     weights[tap] = newWeights[tap];
   }
 }
@@ -35,7 +35,7 @@ fcomplex FIR::processNextSample(const fcomplex sample)
   fcomplex sum = sample * weights[0];
   delayLine[0] = sample;
 
-  for (int tap = taps; -- tap > 0;) {
+  for (unsigned tap = taps; -- tap > 0;) {
     sum += weights[tap] * delayLine[tap];
     delayLine[tap] = delayLine[tap - 1];
   }

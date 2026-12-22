@@ -1,0 +1,9 @@
+# Build output
+*.o
+polyphase-filter-bank-generator
+
+# Editor settings
+.vscode/
+
+# Scratch output
+foo

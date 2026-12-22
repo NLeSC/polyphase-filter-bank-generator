@@ -16,7 +16,7 @@ using namespace std;
 
 FilterBank::FilterBank(bool verbose, unsigned channels, unsigned taps, WindowType windowType)
 :
-  itsWindowType(windowType), itsNrChannels(channels), itsNrTaps(taps), itsVerbose(verbose)
+  itsWindowType(windowType), itsNrTaps(taps), itsNrChannels(channels), itsVerbose(verbose)
 {
   generate_filter();
 }
@@ -109,18 +109,19 @@ void FilterBank::blackman(unsigned n, double d[])
   unsigned m = n - 1;
 
   for (unsigned i = 0; i < n; i++) {
-    double k = i / m;
+    double k = (double) i / m;
     d[i] = 0.42 - 0.5 * cos(2.0 * M_PI * k) + 0.08 * cos(4.0 * M_PI * k);
   }
 }
 
 
 // Guassian window function
-void FilterBank::gaussian(int n, double a, double d[])
+void FilterBank::gaussian(unsigned n, double a, double d[])
 {
-  int index = 0;
+  unsigned index = 0;
 
-  for (int i = -(n - 1); i <= n - 1; i += 2) {
+  const int last = (int) n - 1; // signed, so the comparison below doesn't convert i to unsigned
+  for (int i = -last; i <= last; i += 2) {
     d[index++] = exp(-0.5 * pow((a / n * i), 2));
   }
 }
@@ -156,17 +157,17 @@ double FilterBank::besselI0(double x)
 
 
 // Kaiser window function
-void FilterBank::kaiser(int n, double beta, double d[])
+void FilterBank::kaiser(unsigned n, double beta, double d[])
 {
   if (n == 1) {
     d[0] = 1.0;
     return;
   }
 
-  int m = n - 1;
+  unsigned m = n - 1;
 
-  for (int i = 0; i < n; i++) {
-    double k = 2.0 * beta / m * sqrt(i * (m - i));
+  for (unsigned i = 0; i < n; i++) {
+    double k = 2.0 * beta / m * sqrt((double) i * (m - i));
     d[i] = besselI0(k) / besselI0(beta);
   }
 }
@@ -193,7 +194,10 @@ void FilterBank::interpolate(const double x[], const double y[], unsigned xlen, 
     double prevYVal = y[nextX - 1];
     double nextYVal = y[nextX];
 
-    double rc = (nextYVal - prevYVal) / (nextXVal - prevXVal);
+    // A zero-width interval (two equal X breakpoints, e.g. when a filter
+    // passband edge reaches 1.0) would make this division 0/0 = NaN.  Such a
+    // segment contributes nothing; use its left value instead of NaN.
+    double rc = nextXVal == prevXVal ? 0.0 : (nextYVal - prevYVal) / (nextXVal - prevXVal);
 
     double newVal = prevYVal + (interpolatedX - prevXVal) * rc;
     result[index] = newVal;
@@ -214,20 +218,19 @@ void FilterBank::generate_fir_filter(unsigned n, double w, const double window[]
   // for all filters where the order is a power of two minus 1, grid_n = n+1;
   unsigned grid_n = nextPowerOfTwo(n + 1);
 
-  unsigned ramp_n = grid_n/20;
-
-  // Apply ramps to discontinuities
-  // this is a low pass filter
-  // maybe we can omit the "w, 0" point?
-  // I did observe a small difference
-  double f[] = { 0.0, w - ramp_n / grid_n / 2.0, w, w + ramp_n / grid_n / 2.0, 1.0 };
-  double m[] = { 1.0, 1.0, 0.0, 0.0, 0.0 };
+  // Ideal low-pass response with a brick-wall cutoff at w (1 below w, 0 from w on).
+  // This is equivalent to Octave's fir2(n, [0 w w 1], [1 1 0 0], grid_n, 0, window),
+  // i.e. without transition ramps: the window alone shapes the transition band.
+  // Don't add fir2's ramps: their width is a fixed fraction of the grid, not of w,
+  // so for more than a few channels they eat most of the passband.
+  double f[] = { 0.0, w, w, 1.0 };
+  double m[] = { 1.0, 1.0, 0.0, 0.0 };
 
   // grid is a 1-D array with grid_n+1 points. Values are 1 in filter passband, 0 otherwise
   vector<double> grid(grid_n + 1);
 
   // interpolate between grid points
-  interpolate(f, m, 5 /* length of f and m arrays */, grid_n + 1, &grid[0]);
+  interpolate(f, m, 4 /* length of f and m arrays */, grid_n + 1, &grid[0]);
 
 #if 0
   cerr << "interpolated = [";
@@ -413,7 +416,7 @@ void FilterBank::generate_filter()
   weights = new float[itsNrChannels * itsNrTaps];
 
   unsigned index = 0;
-  for (int tap = 0; tap < itsNrTaps; tap++) {
+  for (unsigned tap = 0; tap < itsNrTaps; tap++) {
     for (unsigned channel = 0; channel < itsNrChannels; channel++) {
       // Correct total power.
       // we use the 256 channel case as a reference, so we
@@ -437,7 +440,7 @@ void FilterBank::reverseTaps() {
 
 
 void FilterBank::negateWeights() {
-  for (int tap = itsNrTaps - 1; tap >= 0; tap--) { // store the taps in reverse!
+  for (unsigned tap = 0; tap < itsNrTaps; tap++) {
     for (unsigned channel = 0; channel < itsNrChannels; channel++) {
       // Negate all odd channels
       if (channel % 2 != 0) {
@@ -450,7 +453,7 @@ void FilterBank::negateWeights() {
 
 // Print the weights array in the natural order, in a format that can be read by gnuplot.
 void FilterBank::printWeights() {
-  for (int tap = 0; tap < itsNrTaps; tap++) {
+  for (unsigned tap = 0; tap < itsNrTaps; tap++) {
     for (unsigned channel = 0; channel < itsNrChannels; channel++) {
       cout << weights[channel*itsNrTaps+tap] << endl;
     }
