@@ -1,6 +1,10 @@
 #ifndef FILTER_BANK_H
 #define FILTER_BANK_H
 
+#include <vector>
+
+namespace pfb {
+
 enum WindowType { HAMMING, BLACKMAN, GAUSSIAN, KAISER, ERROR };
 
 class FilterBank
@@ -8,13 +12,16 @@ class FilterBank
   public:
 
   // This constructor designs a new filter with the specified parameters, and initializes the weights array.
+  // Throws std::invalid_argument if channels or taps is 0 or the window type is not valid.
   FilterBank(bool verbose, unsigned channels, unsigned taps, WindowType windowType);
 
-  unsigned getNrTaps();
-  unsigned getNrChannels();
-  
+  unsigned getNrTaps() const;
+  unsigned getNrChannels() const;
+
   float *getWeights(unsigned channel); // returns taps weights
-  float* getWeights(); // returns all weights: [nrChannels][taps]
+  const float *getWeights(unsigned channel) const;
+  float *getWeights(); // returns all weights: [nrChannels][taps]
+  const float *getWeights() const;
 
   // Reverse the order of the taps. This can be useful, because FIR implementatons might run over the taps backwards for efficiency.
   // This is the case for the LOFAR telescope, for example.
@@ -27,11 +34,12 @@ class FilterBank
   // This is efficiently achieved by negating the FIR filter constants of all
   // uneven FIR filters.
   void negateWeights();
-  
-  // Print the weights array in the natural order, in a format that can be read by gnuplot.
-  void printWeights();
 
-  static WindowType getWindowTypeFromString(char* s);
+  // Print the weights array in the natural order, in a format that can be read by gnuplot.
+  void printWeights() const;
+
+  // Returns ERROR if s is not one of "HAMMING", "BLACKMAN", "GAUSSIAN" or "KAISER".
+  static WindowType getWindowTypeFromString(const char *s);
 
 private:
   // Hamming window function
@@ -62,7 +70,9 @@ private:
   const unsigned itsNrChannels;
   const bool itsVerbose;
 
-  float* weights; // [nrChannels][taps]
+  std::vector<float> weights; // [nrChannels][taps]
 };
+
+} // namespace pfb
 
 #endif // FILTER_BANK_H

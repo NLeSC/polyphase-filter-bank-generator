@@ -63,6 +63,16 @@ including one called "polyphase-filter-bank-generator".
 You can run it as follows: ./demo/polyphase-filter-bank-generator [nrChannels] [nrTaps] [windowType]", 
 where windowType is one of HAMMING, BLACKMAN, GAUSSIAN, KAISER.
 
+Using the code in your own program:
+----------------------------------
+
+The reusable code is in the main directory: FilterBank (designs the filter), FIR, PPF, OversampledPPF
+and InversePPF. Everything is in the namespace pfb. Invalid arguments and failures are reported by
+throwing exceptions (std::invalid_argument, std::bad_alloc, std::runtime_error). Objects can be
+created and used in different threads; if your own code creates FFTW plans while the library may be
+doing so, lock pfb::detail::fftwPlannerMutex() from FFTWPlannerLock.h, because FFTW's planner is not
+thread-safe.
+
 Running the tests:
 ------------------
 

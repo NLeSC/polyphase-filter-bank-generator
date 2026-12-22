@@ -1,8 +1,12 @@
 #include "FIR.h"
 #include <math.h>
 
+namespace pfb {
+
 
 FIR::FIR()
+:
+  taps(0), verbose(false)
 {
   // default constructor for collections
 }
@@ -22,7 +26,7 @@ void FIR::init(const unsigned taps, const bool verbose)
 }
 
 
-void FIR::setWeights(float* newWeights)
+void FIR::setWeights(const float *newWeights)
 {
   for (unsigned tap = 0; tap < taps; tap++) {
     weights[tap] = newWeights[tap];
@@ -42,3 +46,5 @@ fcomplex FIR::processNextSample(const fcomplex sample)
 
   return sum;
 }
+
+} // namespace pfb

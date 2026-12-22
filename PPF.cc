@@ -1,9 +1,13 @@
 #include "PPF.h"
+#include "FFTWPlannerLock.h"
 
 #include <complex>
 #include <cmath>
 #include <stdexcept>
+#include <mutex>
 #include <new>
+
+namespace pfb {
 
 
 PPF::PPF(unsigned nrChannels, unsigned nrTaps, unsigned nrSamplesPerIntegration, bool verbose)
@@ -54,7 +58,10 @@ void PPF::init_fft()
     throw std::bad_alloc();
   }
 
-  FFTWPlan = fftwf_plan_dft_1d(nrChannels, fftIn, fftOut, FFTW_FORWARD, FFTW_ESTIMATE);
+  {
+    std::lock_guard<std::mutex> lock(detail::fftwPlannerMutex());
+    FFTWPlan = fftwf_plan_dft_1d(nrChannels, fftIn, fftOut, FFTW_FORWARD, FFTW_ESTIMATE);
+  }
 
   if (FFTWPlan == NULL) {
     destroy_fft();
@@ -66,6 +73,7 @@ void PPF::init_fft()
 void PPF::destroy_fft()
 {
   if (FFTWPlan != NULL) {
+    std::lock_guard<std::mutex> lock(detail::fftwPlannerMutex());
     fftwf_destroy_plan(FFTWPlan);
   }
   if (fftIn != NULL) {
@@ -107,3 +115,5 @@ void PPF::filter(const std::vector<fcomplex> &in, boost::multi_array<fcomplex, 2
     }
   }
 }
+
+} // namespace pfb

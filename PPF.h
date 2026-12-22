@@ -8,6 +8,8 @@
 #include <fftw3.h>
 
 
+namespace pfb {
+
 class PPF
 {
   public:
@@ -37,5 +39,7 @@ class PPF
     fftwf_complex *fftIn, *fftOut;
     fftwf_plan FFTWPlan;
 };
+
+} // namespace pfb
 
 #endif // PPF_H

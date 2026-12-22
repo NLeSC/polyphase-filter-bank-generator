@@ -1,10 +1,15 @@
 #include "FilterBank.h"
+#include "FFTWPlannerLock.h"
+
+#include <cmath>
+#include <numbers>
 #include <cstring>
+#include <iostream>
+#include <mutex>
+#include <new>
+#include <stdexcept>
 #include <vector>
 
-#include <math.h>
-#include <iostream>
-#include <cstring>
 #include <fftw3.h>
 
 #define fftw_real(x)     ((x)[0])
@@ -12,23 +17,31 @@
 
 using namespace std;
 
+namespace pfb {
+
+namespace {
+}
+
 // For documentation on this class, see the header file.
 
 FilterBank::FilterBank(bool verbose, unsigned channels, unsigned taps, WindowType windowType)
 :
   itsWindowType(windowType), itsNrTaps(taps), itsNrChannels(channels), itsVerbose(verbose)
 {
+  if (channels == 0 || taps == 0) {
+    throw invalid_argument("FilterBank: channels and taps must be at least 1");
+  }
   generate_filter();
 }
 
 
-unsigned FilterBank::getNrTaps()
+unsigned FilterBank::getNrTaps() const
 {
   return itsNrTaps;
 }
 
 
-unsigned FilterBank::getNrChannels()
+unsigned FilterBank::getNrChannels() const
 {
   return itsNrChannels;
 }
@@ -40,13 +53,25 @@ float *FilterBank::getWeights(unsigned channel)
 }
 
 
-float *FilterBank::getWeights()
+const float *FilterBank::getWeights(unsigned channel) const
 {
-  return weights;
+  return &weights[channel*itsNrTaps];
 }
 
 
-WindowType FilterBank::getWindowTypeFromString(char* s)
+float *FilterBank::getWeights()
+{
+  return weights.data();
+}
+
+
+const float *FilterBank::getWeights() const
+{
+  return weights.data();
+}
+
+
+WindowType FilterBank::getWindowTypeFromString(const char *s)
 {
   if(!strcmp(s, "HAMMING")) {
     return HAMMING;
@@ -64,8 +89,6 @@ WindowType FilterBank::getWindowTypeFromString(char* s)
     return KAISER;
   }
 
-  cerr << "Unknown window type" << endl;
-  
   return ERROR;
 }
 
@@ -93,7 +116,7 @@ void FilterBank::hamming(unsigned n, double d[])
   unsigned m = n - 1;
 
   for (unsigned i = 0; i < n; i++) {
-    d[i] = 0.54 - 0.46 * cos((2.0 * M_PI * i) / m);
+    d[i] = 0.54 - 0.46 * cos((2.0 * std::numbers::pi * i) / m);
   }
 }
 
@@ -110,7 +133,7 @@ void FilterBank::blackman(unsigned n, double d[])
 
   for (unsigned i = 0; i < n; i++) {
     double k = (double) i / m;
-    d[i] = 0.42 - 0.5 * cos(2.0 * M_PI * k) + 0.08 * cos(4.0 * M_PI * k);
+    d[i] = 0.42 - 0.5 * cos(2.0 * std::numbers::pi * k) + 0.08 * cos(4.0 * std::numbers::pi * k);
   }
 }
 
@@ -192,8 +215,7 @@ void FilterBank::interpolate(const double x[], const double y[], unsigned xlen, 
       nextX++;
 
     if (nextX == 0) {
-      cerr << "ERROR in FilterBank::interpolate";
-      return;
+      throw logic_error("FilterBank::interpolate: x must start at 0");
     }
 
     double prevXVal = x[nextX - 1];
@@ -239,15 +261,6 @@ void FilterBank::generate_fir_filter(unsigned n, double w, const double window[]
   // interpolate between grid points
   interpolate(f, m, 4 /* length of f and m arrays */, grid_n + 1, &grid[0]);
 
-#if 0
-  cerr << "interpolated = [";
-  for(unsigned i=0; i<grid_n+1; i++) {
-    cerr << grid[i];
-    if(i != grid_n+1-1) cerr << ", ";
-  }
-  cerr << "];";
-  cerr << cerr.str();
-#endif
 
   // the grid we do an ifft on is:
   // grid appended with grid_n*2 zeros
@@ -260,8 +273,9 @@ void FilterBank::generate_fir_filter(unsigned n, double w, const double window[]
   fftwf_complex* coutput = (fftwf_complex*) fftwf_malloc(grid_n * 4 * sizeof(fftwf_complex));
 
   if (cinput == NULL || coutput == NULL) {
-    cerr << "cannot allocate buffers";
-    return;
+    fftwf_free(cinput);
+    fftwf_free(coutput);
+    throw bad_alloc();
   }
 
   // wipe imaginary part
@@ -284,23 +298,19 @@ void FilterBank::generate_fir_filter(unsigned n, double w, const double window[]
     fftw_real(cinput[grid_n * 3 + 1 + index]) = grid[i];
   }
 
-#if 0
-  cerr << "ifft_in = [";
-  for(unsigned i=0; i<grid_n*4; i++) {
-    cerr << fftw_real(cinput[i]) << " " << fftw_imag(cinput[i]);
-    if(i != grid_n*4-1) cerr << ", ";
-  }
-  cerr << "];";
-#endif
 
-  fftwf_plan plan = fftwf_plan_dft_1d(grid_n * 4, cinput, coutput, FFTW_BACKWARD, FFTW_ESTIMATE);
+  fftwf_plan plan;
+  {
+    lock_guard<mutex> lock(detail::fftwPlannerMutex());
+    plan = fftwf_plan_dft_1d(grid_n * 4, cinput, coutput, FFTW_BACKWARD, FFTW_ESTIMATE);
+  }
+  if (plan == NULL) {
+    fftwf_free(cinput);
+    fftwf_free(coutput);
+    throw runtime_error("FilterBank: cannot create FFTW plan");
+  }
   fftwf_execute(plan);
 
-#if 0
-  for(unsigned i=0; i<grid_n*4; i++) {
-    cerr << "ifft result [" << i << "] = " << fftw_real(coutput[i]) << " " << fftw_imag(coutput[i]);
-  }
-#endif
 
   //                        half                   end
   // 1 2       n+1          2(n+1)      3(n+1)     4(n+1)
@@ -322,7 +332,10 @@ void FilterBank::generate_fir_filter(unsigned n, double w, const double window[]
     index++;
   }
 
-  fftwf_destroy_plan(plan);
+  {
+    lock_guard<mutex> lock(detail::fftwPlannerMutex());
+    fftwf_destroy_plan(plan);
+  }
   fftwf_free(cinput);
   fftwf_free(coutput);
 
@@ -337,15 +350,6 @@ void FilterBank::generate_fir_filter(unsigned n, double w, const double window[]
     result[i] /= factor;
   }
 
-#if 0
-  cerr << "result = [";
-  for(unsigned i=0; i<=n; i++) {
-    cerr << result[i];
-    if(i != n) cerr << ", ";
-  }
-  cerr << "];";
-  cerr << cerr.str();
-#endif
 }
 
 
@@ -399,28 +403,19 @@ void FilterBank::generate_filter()
     break;
   }
   default:
-    cerr << "unknown window type";
-    return;
+    throw invalid_argument("FilterBank: unknown window type");
   }
 
   if (itsVerbose) {
     cerr << endl;
   }
   
-#if 0
-  cerr << "window = [";
-  for(unsigned i=0; i<n; i++) {
-    cerr << window[i];
-    if(i != n-1) cerr << ", ";
-  }
-  cerr << "];";
-#endif
 
   vector<double> result(n);
 
   generate_fir_filter(n - 1, 1.0 / itsNrChannels, &window[0], &result[0]);
 
-  weights = new float[itsNrChannels * itsNrTaps];
+  weights.resize(itsNrChannels * itsNrTaps);
 
   unsigned index = 0;
   for (unsigned tap = 0; tap < itsNrTaps; tap++) {
@@ -459,10 +454,12 @@ void FilterBank::negateWeights() {
 
 
 // Print the weights array in the natural order, in a format that can be read by gnuplot.
-void FilterBank::printWeights() {
+void FilterBank::printWeights() const {
   for (unsigned tap = 0; tap < itsNrTaps; tap++) {
     for (unsigned channel = 0; channel < itsNrChannels; channel++) {
       cout << weights[channel*itsNrTaps+tap] << endl;
     }
   }
 }
+
+} // namespace pfb

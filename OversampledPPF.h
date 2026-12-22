@@ -8,6 +8,8 @@
 #include <fftw3.h>
 #include <vector>
 
+namespace pfb {
+
 // A polyphase filter bank (analysis) that produces a new set of channels every
 // `hop` input samples. With hop == nrChannels it is critically sampled and
 // computes exactly what PPF does; with hop == nrChannels / 2 it is 2x
@@ -45,6 +47,8 @@ class OversampledPPF
 };
 
 // The prototype filter of a FilterBank in natural order: h[tap * channels + channel].
-std::vector<float> prototypeFilter(FilterBank &filterBank);
+std::vector<float> prototypeFilter(const FilterBank &filterBank);
+
+} // namespace pfb
 
 #endif // OVERSAMPLED_PPF_H

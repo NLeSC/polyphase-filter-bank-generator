@@ -6,6 +6,7 @@
 #include <iostream>
 
 using namespace std;
+using namespace pfb;
 
 
 int main (int argc, char *argv[])

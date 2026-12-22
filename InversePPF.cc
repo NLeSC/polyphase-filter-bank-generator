@@ -1,13 +1,21 @@
 #include "InversePPF.h"
+#include "FFTWPlannerLock.h"
 #include "FilterBank.h"
 #include "OversampledPPF.h"
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
+#include <mutex>
 #include <new>
 #include <stdexcept>
 
 using namespace std;
+
+namespace pfb {
+
+namespace {
+}
 
 
 // Solves the dense linear system M x = b (M is n x n, row major) by Gaussian
@@ -94,7 +102,10 @@ InversePPF::InversePPF(unsigned nrChannels, unsigned nrTaps, unsigned hop, unsig
     throw bad_alloc();
   }
 
-  plan = fftwf_plan_dft_1d(nrChannels, fftIn, fftOut, FFTW_BACKWARD, FFTW_ESTIMATE);
+  {
+    lock_guard<mutex> lock(detail::fftwPlannerMutex());
+    plan = fftwf_plan_dft_1d(nrChannels, fftIn, fftOut, FFTW_BACKWARD, FFTW_ESTIMATE);
+  }
   if (plan == NULL) {
     fftwf_free(fftIn);
     fftwf_free(fftOut);
@@ -105,7 +116,10 @@ InversePPF::InversePPF(unsigned nrChannels, unsigned nrTaps, unsigned hop, unsig
 
 InversePPF::~InversePPF()
 {
-  fftwf_destroy_plan(plan);
+  {
+    lock_guard<mutex> lock(detail::fftwPlannerMutex());
+    fftwf_destroy_plan(plan);
+  }
   fftwf_free(fftIn);
   fftwf_free(fftOut);
 }
@@ -189,7 +203,7 @@ void InversePPF::designLeastSquares(const vector<double> &h, unsigned length)
   vector<double> q(length);
   q[0] = 1.0 - 2.0 * stop;
   for (unsigned k = 1; k < length; k++) {
-    q[k] = -sin(2.0 * M_PI * stop * k) / (M_PI * k);
+    q[k] = -sin(2.0 * std::numbers::pi * stop * k) / (std::numbers::pi * k);
   }
 
   // [ 2Q  A^T ] [ g      ]   [ 0 ]
@@ -259,3 +273,5 @@ void InversePPF::filter(const boost::multi_array<fcomplex, 2> &in, vector<fcompl
     fill(overlapAdd.end() - hop, overlapAdd.end(), complex<double>(0.0, 0.0));
   }
 }
+
+} // namespace pfb

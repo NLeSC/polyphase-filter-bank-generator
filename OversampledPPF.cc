@@ -1,11 +1,15 @@
 #include "OversampledPPF.h"
+#include "FFTWPlannerLock.h"
 
 #include <algorithm>
+#include <mutex>
 #include <new>
 #include <stdexcept>
 
+namespace pfb {
 
-std::vector<float> prototypeFilter(FilterBank &filterBank)
+
+std::vector<float> prototypeFilter(const FilterBank &filterBank)
 {
   unsigned C = filterBank.getNrChannels(), T = filterBank.getNrTaps();
   const float *weights = filterBank.getWeights();
@@ -50,7 +54,10 @@ OversampledPPF::OversampledPPF(unsigned nrChannels, unsigned nrTaps, unsigned ho
     throw std::bad_alloc();
   }
 
-  plan = fftwf_plan_dft_1d(nrChannels, fftIn, fftOut, FFTW_FORWARD, FFTW_ESTIMATE);
+  {
+    std::lock_guard<std::mutex> lock(detail::fftwPlannerMutex());
+    plan = fftwf_plan_dft_1d(nrChannels, fftIn, fftOut, FFTW_FORWARD, FFTW_ESTIMATE);
+  }
   if (plan == NULL) {
     fftwf_free(fftIn);
     fftwf_free(fftOut);
@@ -61,7 +68,10 @@ OversampledPPF::OversampledPPF(unsigned nrChannels, unsigned nrTaps, unsigned ho
 
 OversampledPPF::~OversampledPPF()
 {
-  fftwf_destroy_plan(plan);
+  {
+    std::lock_guard<std::mutex> lock(detail::fftwPlannerMutex());
+    fftwf_destroy_plan(plan);
+  }
   fftwf_free(fftIn);
   fftwf_free(fftOut);
 }
@@ -107,3 +117,5 @@ void OversampledPPF::filter(const std::vector<fcomplex> &in, boost::multi_array<
     }
   }
 }
+
+} // namespace pfb

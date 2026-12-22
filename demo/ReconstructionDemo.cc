@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <complex>
 #include <cstdio>
 #include <cstdlib>
@@ -23,6 +24,7 @@
 #include <vector>
 
 using namespace std;
+using namespace pfb;
 
 
 struct Signal {
@@ -92,7 +94,7 @@ int main(int argc, char *argv[])
   vector<Signal> signals;
   auto tone = [&](double f) {
     vector<fcomplex> s(length);
-    for (size_t n = 0; n < length; n++) s[n] = polar(1.0f, (float) fmod(2.0 * M_PI * f * n, 2.0 * M_PI));
+    for (size_t n = 0; n < length; n++) s[n] = polar(1.0f, (float) fmod(2.0 * std::numbers::pi * f * n, 2.0 * std::numbers::pi));
     return s;
   };
 
@@ -104,8 +106,8 @@ int main(int argc, char *argv[])
 
   vector<fcomplex> chirp(length); // sweeps the whole band, -0.5 to 0.5
   for (size_t n = 0; n < length; n++) {
-    double phase = M_PI * ((double) n * n / length - (double) n);
-    chirp[n] = polar(1.0f, (float) fmod(phase, 2.0 * M_PI));
+    double phase = std::numbers::pi * ((double) n * n / length - (double) n);
+    chirp[n] = polar(1.0f, (float) fmod(phase, 2.0 * std::numbers::pi));
   }
   signals.push_back({ "chirp across the whole band", chirp });
 

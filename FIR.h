@@ -5,6 +5,8 @@
 #include <vector>
 #include "boost/multi_array.hpp"
 
+namespace pfb {
+
 typedef std::complex<float> fcomplex;
 
 class FIR {
@@ -15,7 +17,7 @@ class FIR {
     void init(const unsigned taps, const bool verbose);
 
     FIR(const unsigned taps, const bool verbose);
-    void setWeights(float* weights); // Weights must be an array with size [taps], where the taps are in reverse order.
+    void setWeights(const float *weights); // Weights must be an array with size [taps], where the taps are in reverse order.
 
     fcomplex processNextSample(const fcomplex sample);
 
@@ -27,5 +29,7 @@ private:
 
     std::vector<float> weights; // size is nr taps  
 };
+
+} // namespace pfb
 
 #endif

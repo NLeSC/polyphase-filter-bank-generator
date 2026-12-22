@@ -1,10 +1,10 @@
 CC		= g++
-CC_FLAGS	= -g -O2 -Wall
-CC_LINK_FLAGS	= -lfftw3f
+CC_FLAGS	= -std=c++20 -g -O2 -Wall -pthread
+CC_LINK_FLAGS	= -lfftw3f -pthread
 
 # The reusable filter bank code, in the main directory.
 LIB_OBJECTS	= FilterBank.o FIR.o PPF.o OversampledPPF.o InversePPF.o
-HEADERS		= FilterBank.h FIR.h PPF.h OversampledPPF.h InversePPF.h
+HEADERS		= FilterBank.h FIR.h PPF.h OversampledPPF.h InversePPF.h FFTWPlannerLock.h
 
 # The demo programs, in demo/.
 GENERATOR	= demo/polyphase-filter-bank-generator

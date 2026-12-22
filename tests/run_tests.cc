@@ -17,15 +17,18 @@
 #include <fftw3.h>
 
 #include <cmath>
+#include <numbers>
 #include <complex>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace std;
+using namespace pfb;
 
 static int nrChecks = 0, nrFailures = 0;
 
@@ -76,6 +79,17 @@ static vector<double> prototype(FilterBank &fb)
     v /= centre;
   }
   return h;
+}
+
+
+static vector<fcomplex> randomSignal(unsigned n, unsigned seed)
+{
+  srand(seed);
+  vector<fcomplex> v(n);
+  for (fcomplex &x : v) {
+    x = fcomplex(rand() / (float) RAND_MAX - 0.5f, rand() / (float) RAND_MAX - 0.5f);
+  }
+  return v;
 }
 
 
@@ -271,6 +285,92 @@ static void testNegateWeights()
 }
 
 
+// Invalid arguments throw instead of printing an error and continuing.
+static void testFilterBankInvalidArguments()
+{
+  struct { unsigned channels, taps; WindowType window; const char *what; } cases[] = {
+    { 0, 16, KAISER, "0 channels" },
+    { 16, 0, KAISER, "0 taps" },
+    { 16, 16, ERROR, "window type ERROR" },
+  };
+
+  for (const auto &c : cases) {
+    bool thrown = false;
+    try {
+      FilterBank fb(false, c.channels, c.taps, c.window);
+    } catch (const invalid_argument &) {
+      thrown = true;
+    }
+    CHECK(thrown, "FilterBank accepts %s", c.what);
+  }
+
+  CHECK(FilterBank::getWindowTypeFromString("KAISER") == KAISER, "\"KAISER\" is not recognised");
+  CHECK(FilterBank::getWindowTypeFromString("FOO") == ERROR, "\"FOO\" is not reported as ERROR");
+}
+
+
+// The weights can be read through a const FilterBank, and match the non-const access.
+static void testFilterBankConstAccess()
+{
+  FilterBank fb(false, 8, 16, KAISER);
+  const FilterBank &constFb = fb;
+
+  CHECK(constFb.getNrChannels() == 8 && constFb.getNrTaps() == 16, "const getters return wrong sizes");
+  CHECK(constFb.getWeights() == fb.getWeights(), "const getWeights() returns different storage");
+  CHECK(constFb.getWeights(3) == fb.getWeights(3), "const getWeights(channel) returns different storage");
+
+  vector<float> h = prototypeFilter(constFb);
+  CHECK(h.size() == 8 * 16 && h[1 * 8 + 3] == constFb.getWeights(3)[1], "prototypeFilter reorders the weights wrongly");
+}
+
+
+// FFTW's planner is not thread-safe; the library serializes plan creation, so
+// filter banks can be created and used in several threads at once.
+static void testThreads()
+{
+  const unsigned C = 16, T = 16, F = 32, nrThreads = 8, nrRounds = 20;
+  vector<fcomplex> in = randomSignal(C * F, 40);
+
+  // Reference, single-threaded.
+  vector<fcomplex> reference(F / 2 * C / 2);
+  {
+    OversampledPPF analysis(C, T, C / 2, F / 2);
+    InversePPF inverse(C, T, C / 2, F / 2);
+    boost::multi_array<fcomplex, 2> channels(boost::extents[C][F / 2]);
+    vector<fcomplex> part(in.begin(), in.begin() + F / 2 * C / 2);
+    analysis.filter(part, channels);
+    inverse.filter(channels, reference);
+  }
+
+  vector<int> ok(nrThreads, 1);
+  vector<thread> threads;
+  for (unsigned t = 0; t < nrThreads; t++) {
+    threads.emplace_back([&, t]() {
+      for (unsigned round = 0; round < nrRounds; round++) {
+        FilterBank fb(false, C, T, KAISER);
+        PPF ppf(C, T, F, false);
+        OversampledPPF analysis(C, T, C / 2, F / 2);
+        InversePPF inverse(C, T, C / 2, F / 2);
+        boost::multi_array<fcomplex, 2> channels(boost::extents[C][F / 2]);
+        vector<fcomplex> part(in.begin(), in.begin() + F / 2 * C / 2), out(F / 2 * C / 2);
+        analysis.filter(part, channels);
+        inverse.filter(channels, out);
+        if (out != reference) {
+          ok[t] = 0;
+        }
+      }
+    });
+  }
+  for (thread &t : threads) {
+    t.join();
+  }
+
+  for (unsigned t = 0; t < nrThreads; t++) {
+    CHECK(ok[t], "thread %u computed a different result than a single thread", t);
+  }
+}
+
+
 // ------------------------------------------------------------- FIR tests
 
 // The impulse response of a FIR filter is its weights, in order.
@@ -296,17 +396,6 @@ static void testFirImpulseResponse()
 
 
 // ------------------------------------------------------------- PPF tests
-
-static vector<fcomplex> randomSignal(unsigned n, unsigned seed)
-{
-  srand(seed);
-  vector<fcomplex> v(n);
-  for (fcomplex &x : v) {
-    x = fcomplex(rand() / (float) RAND_MAX - 0.5f, rand() / (float) RAND_MAX - 0.5f);
-  }
-  return v;
-}
-
 
 // PPF::filter equals FIR filters fed by the commutator, followed by a naive DFT.
 // Odd channel counts check the FFT buffers too.
@@ -341,7 +430,7 @@ static void testPpfMatchesReference()
         for (unsigned k = 0; k < C; k++) {
           complex<double> X = 0.0;
           for (unsigned chan = 0; chan < C; chan++) {
-            X += y[chan] * polar(1.0, -2.0 * M_PI * k * chan / C);
+            X += y[chan] * polar(1.0, -2.0 * std::numbers::pi * k * chan / C);
           }
           maxErr = max(maxErr, abs(X - complex<double>(out[k][t])));
           maxVal = max(maxVal, abs(X));
@@ -391,7 +480,7 @@ static vector<double> tonePower(unsigned C, unsigned T, double f)
 
   for (unsigned block = 0; block < 3; block++) {
     for (unsigned i = 0; i < S * C; i++) {
-      double phase = 2.0 * M_PI * f * ((double) block * S * C + i);
+      double phase = 2.0 * std::numbers::pi * f * ((double) block * S * C + i);
       in[i] = fcomplex(cos(phase), sin(phase));
     }
     ppf.filter(in, out);
@@ -529,8 +618,8 @@ static void testCriticallySampledReconstruction()
   const unsigned C = 16, T = 16, F = 32, length = C * T * 40;
   vector<fcomplex> centre(length), edge(length);
   for (unsigned n = 0; n < length; n++) {
-    centre[n] = polar(1.0f, (float) fmod(2.0 * M_PI * 3.0 / C * n, 2.0 * M_PI));
-    edge[n]   = polar(1.0f, (float) fmod(2.0 * M_PI * 3.5 / C * n, 2.0 * M_PI));
+    centre[n] = polar(1.0f, (float) fmod(2.0 * std::numbers::pi * 3.0 / C * n, 2.0 * std::numbers::pi));
+    edge[n]   = polar(1.0f, (float) fmod(2.0 * std::numbers::pi * 3.5 / C * n, 2.0 * std::numbers::pi));
   }
 
   PPF ppf(C, T, F, false);
@@ -572,6 +661,8 @@ int main(int argc, char *argv[])
     { "FilterBank single channel",       testSingleChannel },
     { "FilterBank reverseTaps",          testReverseTaps },
     { "FilterBank negateWeights",        testNegateWeights },
+    { "FilterBank invalid arguments",    testFilterBankInvalidArguments },
+    { "FilterBank const access",         testFilterBankConstAccess },
     { "FIR impulse response",            testFirImpulseResponse },
     { "PPF matches reference",           testPpfMatchesReference },
     { "PPF consecutive blocks",          testPpfBlocksContinue },
@@ -581,6 +672,7 @@ int main(int argc, char *argv[])
     { "Oversampled reconstruction",      testOversampledReconstruction },
     { "Critically sampled reconstruction", testCriticallySampledReconstruction },
     { "InversePPF rejects bad hop",      testInversePpfRejectsBadHop },
+    { "Objects in several threads",      testThreads },
   };
 
   for (auto &test : tests) {

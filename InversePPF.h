@@ -8,6 +8,8 @@
 #include <complex>
 #include <vector>
 
+namespace pfb {
+
 // The inverse of a polyphase filter bank (synthesis): turns channels produced
 // by PPF (hop == nrChannels) or OversampledPPF back into one time series.
 //
@@ -63,5 +65,7 @@ class InversePPF
     fftwf_complex *fftIn, *fftOut;                 // from fftwf_malloc, [nrChannels] each
     fftwf_plan plan;
 };
+
+} // namespace pfb
 
 #endif // INVERSE_PPF_H
