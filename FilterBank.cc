@@ -116,13 +116,20 @@ void FilterBank::blackman(unsigned n, double d[])
 
 
 // Guassian window function
+// Like MATLAB's and Octave's gausswin(n, a): the outermost samples are a
+// standard deviations from the centre, so their value is exp(-a^2 / 2).
 void FilterBank::gaussian(unsigned n, double a, double d[])
 {
+  if (n == 1) {
+    d[0] = 1.0;
+    return;
+  }
+
   unsigned index = 0;
 
   const int last = (int) n - 1; // signed, so the comparison below doesn't convert i to unsigned
   for (int i = -last; i <= last; i += 2) {
-    d[index++] = exp(-0.5 * pow((a / n * i), 2));
+    d[index++] = exp(-0.5 * pow((a / last * i), 2));
   }
 }
 
