@@ -1,5 +1,5 @@
 # A quick build for working in this directory. To build, install and use the
-# library from other projects, use CMake (see README.rst).
+# library from other projects, use CMake (see README.md).
 
 CC		= g++
 CC_FLAGS	= -std=c++20 -g -O2 -Wall -pthread -Iinclude

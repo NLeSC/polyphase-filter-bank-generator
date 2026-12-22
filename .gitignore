@@ -7,6 +7,8 @@ tests/run_tests
 demo/reconstruction-demo
 demo/reconstruction.data
 demo/reconstruction.pdf
+demo/*-example.data
+demo/example.pdf
 
 # Editor settings
 .vscode/
