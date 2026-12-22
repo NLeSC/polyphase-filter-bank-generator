@@ -44,3 +44,30 @@ keywords:
   - radio astronomy
   - signal processing
 license: Apache-2.0
+preferred-citation:
+  type: conference-paper
+  title: 'The LOFAR Correlator: Implementation and Performance Analysis'
+  authors:
+    - given-names: John W.
+      family-names: Romein
+    - given-names: P. Chris
+      family-names: Broekema
+    - given-names: Jan David
+      family-names: Mol
+    - given-names: Rob V.
+      name-particle: van
+      family-names: Nieuwpoort
+  collection-title: >-
+    Proceedings of the 15th ACM SIGPLAN Symposium on Principles
+    and Practice of Parallel Programming (PPoPP'10)
+  conference:
+    name: PPoPP'10
+    city: Bangalore
+    country: IN
+  publisher:
+    name: ACM
+  start: 169
+  end: 178
+  year: 2010
+  month: 1
+  doi: 10.1145/1693453.1693477
