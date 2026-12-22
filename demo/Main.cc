@@ -1,8 +1,8 @@
-// Prints the impulse response of the FIR filter of channel 0 of a filter bank,
-// one value per line, for plotting with gnuplot (make plot).
+// Prints the prototype filter of a filter bank: all nrChannels * nrTaps
+// coefficients in their natural order, one per line, for plotting with
+// gnuplot (make plot).
 
 #include "pfb/FilterBank.h"
-#include "pfb/FIR.h"
 
 #include <cstdlib>
 #include <iostream>
@@ -37,13 +37,9 @@ int main(int argc, char *argv[])
 
   try {
     FilterBank fb(channels, taps, window);
-    fb.reverseTaps();
 
-    FIR fir(fb.getWeights(0));
-    fir.processNextSample(fcomplex(1, 0));
-
-    for (unsigned i = 1; i < taps; i++) {
-      cout << fir.processNextSample(fcomplex(0, 0)).real() << endl;
+    for (float coefficient : fb.getPrototypeFilter()) {
+      cout << coefficient << '\n';
     }
   } catch (const exception &e) {
     cerr << argv[0] << ": " << e.what() << endl;
