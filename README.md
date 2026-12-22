@@ -45,7 +45,7 @@ demonstrates the flexibility of a software solution. For performance
 reasons, the implementation of the filter is done in assembly. Next,
 the filtered data are Fourier Transformed.
 
-Please cite this paper if this code is useful to you.
+Please cite this paper if this code is useful to you (see [Citing this work](#citing-this-work)).
 
 
 ## Dependencies
@@ -160,6 +160,35 @@ The filter constants are saved to a file called `demo/[WINDOW]-example.data`. Ne
 
 ![Filter constants for the four window types](demo/example.jpg)
 
+
+## Citing this work
+
+If this code is useful to you, please cite the paper that describes the LOFAR correlator, which this
+filter bank generator was designed and implemented for:
+
+John W. Romein, P. Chris Broekema, Jan David Mol, Rob V. van Nieuwpoort:\
+The LOFAR Correlator: Implementation and Performance Analysis,\
+ACM Symposium on Principles and Practice of Parallel Programming (PPoPP’10), Bangalore, India, pp. 169-178, January, 2010.\
+DOI: [10.1145/1693453.1693477](https://doi.org/10.1145/1693453.1693477)
+
+In BibTeX:
+
+```bibtex
+@inproceedings{romein2010lofar,
+  author    = {Romein, John W. and Broekema, P. Chris and Mol, Jan David and van Nieuwpoort, Rob V.},
+  title     = {The {LOFAR} Correlator: Implementation and Performance Analysis},
+  booktitle = {Proceedings of the 15th ACM SIGPLAN Symposium on Principles and Practice of Parallel Programming (PPoPP'10)},
+  pages     = {169--178},
+  address   = {Bangalore, India},
+  month     = jan,
+  year      = {2010},
+  publisher = {ACM},
+  doi       = {10.1145/1693453.1693477}
+}
+```
+
+The software itself is described in [CITATION.cff](CITATION.cff); on GitHub, "Cite this repository"
+in the sidebar gives a citation for it in APA and BibTeX format.
 
 ## RELATED WORK: polyphase filter bank implementations on CPUs and GPUs.
 
