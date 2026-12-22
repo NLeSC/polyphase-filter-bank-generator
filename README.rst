@@ -62,6 +62,17 @@ just type "make". The code should be compiled, and you should now have an execut
 You can run the code as follows: ./polyphase-filter-bank-generator [nrChannels] [nrTaps] [windowType]", 
 where windowType is one of HAMMING, BLACKMAN, GAUSSIAN, KAISER.
 
+Running the tests:
+------------------
+
+Type "make test". This builds and runs tests/run_tests, which checks:
+
+- the filter for each window type against Octave's fir2 (reference data in tests/data),
+- the frequency response of each window type: passband, -6 dB point at the channel edge, and stopband attenuation,
+- the FIR filter and the polyphase filter bank (PPF): the output equals FIR filters followed by a DFT, consecutive blocks continue the same stream, and a test tone lands in the right channel.
+
+The tests need no extra tools. To regenerate the reference data, run "octave --no-gui -q tests/gen_fir2_reference.m"; this needs the Octave signal package.
+
 Visualizing the output:
 -----------------------
 
