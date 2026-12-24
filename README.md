@@ -52,7 +52,7 @@ The library has these classes, each in its own header in `include/pfb` (`pfb/pfb
 In a CMake project, after installing pfb (add its prefix to `CMAKE_PREFIX_PATH` if it isn't a system directory):
 
 ```cmake
-find_package(pfb 0.1 REQUIRED)
+find_package(pfb 1.0 REQUIRED)
 target_link_libraries(myprogram PRIVATE pfb::pfb)
 ```
 
@@ -72,7 +72,7 @@ All constructors take nrChannels and nrTaps first, then (for `OversampledPPF` an
 
 Everything is in the namespace `pfb`. Invalid arguments and failures are reported by throwing exceptions (`std::invalid_argument`, `std::bad_alloc`, `std::runtime_error`); the library prints nothing. The filter classes can be moved but not copied. Objects can be created and used in different threads; if your own code creates FFTW plans while the library may be doing so, lock `pfb::fftwPlannerMutex()` from `pfb/FFTWPlannerLock.h`, because FFTW's planner is not thread-safe.
 
-Before version 1.0, a new minor version (0.1 to 0.2) may change the interface; a new patch version (0.1.0 to 0.1.1) does not. The version is in `pfb/version.h` (`PFB_VERSION_STRING`).
+Only a new major version (1.x to 2.0) may break the interface; minor versions (1.0 to 1.1) may add to it, and patch versions (1.0.0 to 1.0.1) only fix things. The version is in `pfb/version.h` (`PFB_VERSION_STRING`).
 
 ## Running the tests
 

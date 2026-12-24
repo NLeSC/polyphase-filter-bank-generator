@@ -52,7 +52,7 @@ target_compile_options(pfb PRIVATE
 
 set_target_properties(pfb PROPERTIES
   VERSION ${PROJECT_VERSION}
-  SOVERSION ${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}  # 0.x: minor versions may break the ABI
+  SOVERSION ${PROJECT_VERSION_MAJOR}
   POSITION_INDEPENDENT_CODE ON)
 
 # -------------------------------------------------------------- tests, demos
@@ -95,9 +95,9 @@ if(PFB_INSTALL)
   configure_package_config_file(cmake/pfbConfig.cmake.in
     ${CMAKE_CURRENT_BINARY_DIR}/pfbConfig.cmake
     INSTALL_DESTINATION ${PFB_CMAKE_DIR})
-  # Before 1.0, a minor version may change the interface.
+  # Only a new major version may break the interface.
   write_basic_package_version_file(${CMAKE_CURRENT_BINARY_DIR}/pfbConfigVersion.cmake
-    COMPATIBILITY SameMinorVersion)
+    COMPATIBILITY SameMajorVersion)
   install(FILES
     ${CMAKE_CURRENT_BINARY_DIR}/pfbConfig.cmake
     ${CMAKE_CURRENT_BINARY_DIR}/pfbConfigVersion.cmake
