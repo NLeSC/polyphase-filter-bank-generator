@@ -27,8 +27,7 @@ form label { display: inline-flex; align-items: center; gap: 8px; }
 form output { min-width: 2ch; font-weight: 600; font-variant-numeric: tabular-nums; }
 select, button { font: inherit; padding: 4px 8px; }
 section button { margin-top: 12px; font-size: 14px; }
-fieldset { display: flex; flex-wrap: wrap; gap: 4px 16px; border: 0; margin: 0; padding: 0; }
-fieldset legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.windows { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
 form i, .tooltip i { display: inline-block; width: 16px; height: 3px; border-radius: 2px; }
 
 section { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 20px; margin-top: 16px; }

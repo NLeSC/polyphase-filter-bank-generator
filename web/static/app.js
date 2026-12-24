@@ -18,7 +18,7 @@ const responseChart = new LineChart($("response"), {
 });
 const coefficientChart = new LineChart($("coefficients"), {
   label: "Coefficients of the prototype filter. Use the arrow keys to read values.",
-  xTitle: "Coefficient number (n)", yTitle: "Coefficient",
+  xTitle: "Coefficient number", yTitle: "Coefficient",
   formatX: x => `n = ${x}`, formatY: y => y.toPrecision(4), formatTick: String,
 });
 

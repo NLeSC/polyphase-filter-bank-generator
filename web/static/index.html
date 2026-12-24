@@ -10,8 +10,8 @@
 </head>
 <body>
 <main>
-<h1>Polyphase filter bank: the prototype filter</h1>
-<p>A polyphase filter bank splits a signal into frequency channels. One low-pass filter, the prototype,
+<h1>Polyphase filter bank</h1>
+<p>A polyphase filter bank splits a signal into frequency channels. A low-pass filter
 decides how well those channels are separated. Change its size and window to see what happens.</p>
 
 <form onsubmit="return false">
@@ -23,22 +23,21 @@ decides how well those channels are separated. Change its size and window to see
   <label>Taps per channel <output id="taps-value" for="taps">16</output>
     <input id="taps" type="range" min="4" max="64" value="16" autocomplete="off">
   </label>
-  <fieldset>
-    <legend>Windows</legend>
+  <span id="size"></span>
+  <div class="windows" role="group" aria-labelledby="window-label">
+    <span id="window-label">Window:</span>
     <label><input type="checkbox" name="window" value="Hamming" autocomplete="off" checked><i style="background: var(--series-1)"></i>Hamming</label>
     <label><input type="checkbox" name="window" value="Blackman" autocomplete="off"><i style="background: var(--series-2)"></i>Blackman</label>
     <label><input type="checkbox" name="window" value="Gaussian" autocomplete="off"><i style="background: var(--series-3)"></i>Gaussian</label>
     <label><input type="checkbox" name="window" value="Kaiser" autocomplete="off" checked><i style="background: var(--series-4)"></i>Kaiser</label>
-  </fieldset>
-  <span id="size"></span>
+  </div>
 </form>
 <p id="error" role="alert" hidden></p>
 
 <section>
   <h2>Frequency response</h2>
-  <p>How much of a tone gets through, by its distance from the channel centre. Ideally that is
-  everything up to the channel edge and nothing beyond it. The distance is in channel widths, so the
-  number of channels hardly changes this plot. More taps make the drop steeper;
+  <p>How much of a signal gets through, by its distance from the channel centre. Ideally that is
+  everything up to the channel edge and nothing beyond it. More taps make the drop steeper;
   the window decides how low the rest stays.</p>
   <div class="chart" id="response"></div>
   <p class="zoom"><button type="button" id="reset-zoom" disabled>Reset zoom</button>
