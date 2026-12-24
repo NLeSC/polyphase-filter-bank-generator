@@ -1,22 +1,10 @@
 # POLYPHASE FILTER BANK GENERATOR
 
-Implemented by Rob V. van Nieuwpoort, http://www.vannieuwpoort.com/,
-at the Netherlands eScience center (https://www.esciencecenter.nl/) and currently Leiden University (https://liacs.leidenuniv.nl/).
+Implemented by Rob V. van Nieuwpoort, http://www.vannieuwpoort.com/, at the Netherlands eScience center (https://www.esciencecenter.nl/) and currently Leiden University (https://liacs.leidenuniv.nl/).
 
-This program is a stand-alone version of the polyphase filter bank
-generator I designed and implemented for the LOFAR telescope (http://www.lofar.org/). This
-code generates the filter weights for polyphase filter banks with
-arbitrary numbers of channels, and with configurable windows.  Window
-types currently supported are: HAMMING, BLACKMAN, GAUSSIAN, and
-KAISER.  The original code is a part of the LOFAR real-time central
-processor (the correlator). The code is completely generic, and can
-be used for other telescopes, or even completely different signal
-processing applications as well.
+This program is a stand-alone version of the polyphase filter bank generator I designed and implemented for the LOFAR telescope (http://www.lofar.org/). This code generates the filter weights for polyphase filter banks with arbitrary numbers of channels, and with configurable windows.  Window types currently supported are: HAMMING, BLACKMAN, GAUSSIAN, and KAISER.  The original code is a part of the LOFAR real-time central processor (the correlator). The code is completely generic, and can be used for other telescopes, or even completely different signal processing applications as well.
 
-The paper below describes the LOFAR real-time central processing
-pipeline. This production pipeline uses the filter bank generator to
-generate the correct polyphase filter banks at run time, depending on
-the telescope parameters.
+The paper below describes the LOFAR real-time central processing pipeline. This production pipeline uses the filter bank generator to generate the correct polyphase filter banks at run time, depending on the telescope parameters.
 
 John W. Romein, P. Chris Broekema, Jan David Mol, Rob V. van Nieuwpoort:\
 The LOFAR Correlator: Implementation and Performance Analysis,\
@@ -25,34 +13,14 @@ https://vannieuwpoort.com/wp-content/uploads/lofar.pdf
 
 The paper describes the usage of the filter bank as follows.
 
-The LOFAR subband data are processed by a Poly-Phase Filter bank
-(PPF) that splits a frequency subband into a number of narrower
-frequency channels. In this step, we trade time resolution for frequency
-resolution: we split a subband into N separate channels, but
-with an N-times lower sampling rate per channel. With the higher
-frequency resolution, we can remove RFI artifacts with a higher accuracy
-later in the pipeline. For LOFAR, typically a 195 KHz subband is split
-into 256 channels of 763 Hz, but the filter supports any reasonable
-power-of-two number of channels for different observation modes.
-The PPF consists of two parts. First, the data are filtered using
-Finite Impulse Response (FIR) filters. A FIR filter simply multiplies
-a sample with a real weight factor, and also adds a number
-of weighted samples from the past. Since we have to support different
-numbers of channels, our software automatically designs a
-filter bank with the desired properties and number of channels at
-run time, generating the FIR filter weights on the fly. This again
-demonstrates the flexibility of a software solution. For performance
-reasons, the implementation of the filter is done in assembly. Next,
-the filtered data are Fourier Transformed.
+The LOFAR subband data are processed by a Poly-Phase Filter bank (PPF) that splits a frequency subband into a number of narrower frequency channels. In this step, we trade time resolution for frequency resolution: we split a subband into N separate channels, but with an N-times lower sampling rate per channel. With the higher frequency resolution, we can remove RFI artifacts with a higher accuracy later in the pipeline. For LOFAR, typically a 195 KHz subband is split into 256 channels of 763 Hz, but the filter supports any reasonable power-of-two number of channels for different observation modes. The PPF consists of two parts. First, the data are filtered using Finite Impulse Response (FIR) filters. A FIR filter simply multiplies a sample with a real weight factor, and also adds a number of weighted samples from the past. Since we have to support different numbers of channels, our software automatically designs a filter bank with the desired properties and number of channels at run time, generating the FIR filter weights on the fly. This again demonstrates the flexibility of a software solution. For performance reasons, the implementation of the filter is done in assembly. Next, the filtered data are Fourier Transformed.
 
 Please cite this paper if this code is useful to you (see [Citing this work](#citing-this-work)).
 
 
 ## Dependencies
 
-This code needs a C++20 compiler (for example GCC 10 or newer) and FFTW3. (On Debian / Ubuntu based systems, you can use `sudo apt install libfftw3-dev` to install FFTW3.)
-CMake 3.21 or newer is needed to build and install the library; for a quick build in this directory, make is enough.
-Gnuplot is used to show the output, but this is optional. The output can also be shown with the web demo (see below).
+This code needs a C++20 compiler (for example GCC 10 or newer) and FFTW3. (On Debian / Ubuntu based systems, you can use `sudo apt install libfftw3-dev` to install FFTW3.) CMake 3.21 or newer is needed to build and install the library; for a quick build in this directory, make is enough. Gnuplot is used to show the output, but this is optional. The output can also be shown with the web demo (see below).
 
 ## Compiling the code
 
@@ -67,13 +35,9 @@ ctest --test-dir build
 cmake --install build --prefix /usr/local
 ```
 
-Add `-DBUILD_SHARED_LIBS=ON` for a shared library instead of a static one. The options
-`PFB_BUILD_TESTS`, `PFB_BUILD_DEMOS`, `PFB_BUILD_WEB_DEMO` (off by default) and `PFB_INSTALL` turn the parts on and off.
+Add `-DBUILD_SHARED_LIBS=ON` for a shared library instead of a static one. The options `PFB_BUILD_TESTS`, `PFB_BUILD_DEMOS`, `PFB_BUILD_WEB_DEMO` (off by default) and `PFB_INSTALL` turn the parts on and off.
 
-For a quick build in this directory, just type `make`. This builds `src/libpfb.a` and the demo programs in
-the demo directory, including one called `polyphase-filter-bank-generator`.
-You can run it as follows: `./demo/polyphase-filter-bank-generator [nrChannels] [nrTaps] [windowType]`,
-where windowType is one of HAMMING, BLACKMAN, GAUSSIAN, KAISER.
+For a quick build in this directory, just type `make`. This builds `src/libpfb.a` and the demo programs in the demo directory, including one called `polyphase-filter-bank-generator`. You can run it as follows: `./demo/polyphase-filter-bank-generator [nrChannels] [nrTaps] [windowType]`, where windowType is one of HAMMING, BLACKMAN, GAUSSIAN, KAISER.
 
 ## Using the code in your own program
 
@@ -85,17 +49,14 @@ The library has these classes, each in its own header in `include/pfb` (`pfb/pfb
 - `OversampledPPF` is a filter bank with a configurable hop, for example 2x oversampled (`pfb/OversampledPPF.h`),
 - `InversePPF` turns the channels back into one time series (`pfb/InversePPF.h`).
 
-In a CMake project, after installing pfb (add its prefix to `CMAKE_PREFIX_PATH` if it isn't a system
-directory):
+In a CMake project, after installing pfb (add its prefix to `CMAKE_PREFIX_PATH` if it isn't a system directory):
 
 ```cmake
 find_package(pfb 0.1 REQUIRED)
 target_link_libraries(myprogram PRIVATE pfb::pfb)
 ```
 
-You can also include this repository in your project with `add_subdirectory` or `FetchContent`; then
-only the library is built. Without CMake, use pkg-config: `pkg-config --cflags --libs pfb` (add
-`--static` for the static library).
+You can also include this repository in your project with `add_subdirectory` or `FetchContent`; then only the library is built. Without CMake, use pkg-config: `pkg-config --cflags --libs pfb` (add `--static` for the static library).
 
 For example, to split a signal into 256 channels with 16 taps per channel, 64 frames at a time:
 
@@ -107,19 +68,11 @@ std::vector<pfb::fcomplex> in(64 * 256), out(256 * 64);
 ppf.filter(in, out); // out[channel * 64 + frame]; call again for the next 64 frames
 ```
 
-All constructors take nrChannels and nrTaps first, then (for `OversampledPPF` and `InversePPF`) the hop,
-then nrFramesPerCall and the window type, which defaults to Kaiser. `filter()` takes any contiguous
-buffers (`std::span`), and checks their sizes. The public headers include only the standard library,
-not FFTW.
+All constructors take nrChannels and nrTaps first, then (for `OversampledPPF` and `InversePPF`) the hop, then nrFramesPerCall and the window type, which defaults to Kaiser. `filter()` takes any contiguous buffers (`std::span`), and checks their sizes. The public headers include only the standard library, not FFTW.
 
-Everything is in the namespace `pfb`. Invalid arguments and failures are reported by throwing
-exceptions (`std::invalid_argument`, `std::bad_alloc`, `std::runtime_error`); the library prints nothing.
-The filter classes can be moved but not copied. Objects can be created and used in different
-threads; if your own code creates FFTW plans while the library may be doing so, lock
-`pfb::fftwPlannerMutex()` from `pfb/FFTWPlannerLock.h`, because FFTW's planner is not thread-safe.
+Everything is in the namespace `pfb`. Invalid arguments and failures are reported by throwing exceptions (`std::invalid_argument`, `std::bad_alloc`, `std::runtime_error`); the library prints nothing. The filter classes can be moved but not copied. Objects can be created and used in different threads; if your own code creates FFTW plans while the library may be doing so, lock `pfb::fftwPlannerMutex()` from `pfb/FFTWPlannerLock.h`, because FFTW's planner is not thread-safe.
 
-Before version 1.0, a new minor version (0.1 to 0.2) may change the interface; a new patch version
-(0.1.0 to 0.1.1) does not. The version is in `pfb/version.h` (`PFB_VERSION_STRING`).
+Before version 1.0, a new minor version (0.1 to 0.2) may change the interface; a new patch version (0.1.0 to 0.1.1) does not. The version is in `pfb/version.h` (`PFB_VERSION_STRING`).
 
 ## Running the tests
 
@@ -134,47 +87,32 @@ The tests need no extra tools. To regenerate the reference data, run `octave --n
 
 ## Visualizing the output
 
-You can show the filter constants of the filter bank by running `make plot`.
-This will generate a small filter bank with 32 channels, and 16 filter taps per channel, using all different window options.
-The filter constants are saved to a file called `demo/[WINDOW]-example.data`. Next, gnuplot is used to plot the data, saving the result to `demo/example.pdf`.
+You can show the filter constants of the filter bank by running `make plot`. This will generate a small filter bank with 32 channels, and 16 filter taps per channel, using all different window options. The filter constants are saved to a file called `demo/[WINDOW]-example.data`. Next, gnuplot is used to plot the data, saving the result to `demo/example.pdf`.
 
 ![Filter constants for the four window types](demo/example.jpg)
 
 ## Reconstruction demo: splitting a signal into channels and back
 
-Type `make demo`. This sends known signals (a tone at a channel centre, a tone at a channel edge,
-a chirp across the whole band, and white noise) through a polyphase filter bank and then through
-the inverse filter bank (`InversePPF`), and reports how exactly the original signal comes out again.
-You can also run it as `./demo/reconstruction-demo [nrChannels nrTaps]`. The demo lives in the demo directory;
-the filter banks it uses (`OversampledPPF`, `InversePPF`) are part of the library, for use in your own code.
+Type `make demo`. This sends known signals (a tone at a channel centre, a tone at a channel edge, a chirp across the whole band, and white noise) through a polyphase filter bank and then through the inverse filter bank (`InversePPF`), and reports how exactly the original signal comes out again. You can also run it as `./demo/reconstruction-demo [nrChannels nrTaps]`. The demo lives in the demo directory; the filter banks it uses (`OversampledPPF`, `InversePPF`) are part of the library, for use in your own code.
 
 It does this twice, with the same generated filter:
 
-- critically sampled (`PPF`, a new set of channels every nrChannels samples): only signals away from
-  the channel edges come back. At the edges, neighbouring channels alias into each other, and no
-  inverse can undo that. Broadband signals come back with only about 10-13 dB signal-to-error ratio.
-- 2x oversampled (`OversampledPPF`, a new set of channels every nrChannels / 2 samples): every
-  signal comes back, with about 90-110 dB signal-to-error ratio, at gain 1 and a known delay. The
-  synthesis filter is designed by least squares so that the round trip is a pure delay.
+- critically sampled (`PPF`, a new set of channels every nrChannels samples): only signals away from the channel edges come back. At the edges, neighbouring channels alias into each other, and no inverse can undo that. Broadband signals come back with only about 10-13 dB signal-to-error ratio.
+- 2x oversampled (`OversampledPPF`, a new set of channels every nrChannels / 2 samples): every signal comes back, with about 90-110 dB signal-to-error ratio, at gain 1 and a known delay. The synthesis filter is designed by least squares so that the round trip is a pure delay.
 
-`make demo/reconstruction.pdf` plots the reconstruction error for the chirp against frequency
-(needs gnuplot).
+`make demo/reconstruction.pdf` plots the reconstruction error for the chirp against frequency (needs gnuplot).
 
 ## Web demo: explore the filter in a browser
 
-Type `make web-demo` and open http://localhost:8080/ in a browser. Everything on the page updates while you
-change the number of channels, the number of taps and the window. The first tab, "Polyphase filter", shows:
+Type `make web-demo` and open http://localhost:8080/ in a browser. Everything on the page updates while you change the number of channels, the number of taps and the window. The first tab, "Polyphase filter", shows:
 
 - the frequency response of the prototype filter (drag over the plot to zoom in),
 - the coefficients of the filter, and
-- how much of a signal with a single frequency ends up in each channel, compared to a plain FFT
-  (drag the signal to change its frequency).
+- how much of a signal with a single frequency ends up in each channel, compared to a plain FFT (drag the signal to change its frequency).
 
-The second tab, "Inverse Polyphase filter", shows how well the signal comes back when the channels are combined
-again, critically sampled and 2x oversampled (for up to 1,024 coefficients).
+The second tab, "Inverse Polyphase filter", shows how well the signal comes back when the channels are combined again, critically sampled and 2x oversampled (for up to 1,024 coefficients).
 
-The library computes everything, in a small local web server that only listens on your own machine.
-For another port, run `./web/pfb-web-demo [port]`.
+The library computes everything, in a small local web server that only listens on your own machine. For another port, run `./web/pfb-web-demo [port]`.
 
 The polyphase filter:
 
@@ -184,14 +122,12 @@ The inverse polyphase filter, with a signal at a channel edge, where critical sa
 
 ![The web demo: the error of the combined signal, and the signal itself](web/screenshot-inverse.png)
 
-The server uses [cpp-httplib](https://github.com/yhirose/cpp-httplib) (MIT license), which is included in
-`third_party/httplib`.
+The server uses [cpp-httplib](https://github.com/yhirose/cpp-httplib) (MIT license), which is included in `third_party/httplib`.
 
 
 ## Citing this work
 
-If this code is useful to you, please cite the paper that describes the LOFAR correlator, which this
-filter bank generator was designed and implemented for:
+If this code is useful to you, please cite the paper that describes the LOFAR correlator, which this filter bank generator was designed and implemented for:
 
 John W. Romein, P. Chris Broekema, Jan David Mol, Rob V. van Nieuwpoort:\
 The LOFAR Correlator: Implementation and Performance Analysis,\
@@ -214,16 +150,11 @@ In BibTeX:
 }
 ```
 
-The software itself is described in [CITATION.cff](CITATION.cff); on GitHub, "Cite this repository"
-in the sidebar gives a citation for it in APA and BibTeX format.
+The software itself is described in [CITATION.cff](CITATION.cff); on GitHub, "Cite this repository" in the sidebar gives a citation for it in APA and BibTeX format.
 
 ## RELATED WORK: polyphase filter bank implementations on CPUs and GPUs.
 
-You can use the filter bank constants generated with this generator program to create a filter bank.
-I also worked on polyphase filter bank implementations for GPUs and multi-core processors.
-The code runs on Intel CPUs (written in C), NVIDIA (with Cuda) and AMD GPUs (with OpenCL), and on the simulated MicroGrid architecture.
-The source code for the filter banks is available here:
-https://vannieuwpoort.com/wp-content/uploads/2023/05/ppf.zip
+You can use the filter bank constants generated with this generator program to create a filter bank. I also worked on polyphase filter bank implementations for GPUs and multi-core processors. The code runs on Intel CPUs (written in C), NVIDIA (with Cuda) and AMD GPUs (with OpenCL), and on the simulated MicroGrid architecture. The source code for the filter banks is available here: https://vannieuwpoort.com/wp-content/uploads/2023/05/ppf.zip
 
 For more information, see this paper:
 
@@ -233,8 +164,7 @@ First Workshop on High Performance Computing in Astronomy (AstroHPC 2012)\
 In conjunction with the 21-st International ACM Symposium on High-Performance Parallel and Distributed Computing (HPDC 2012) June 19, 2012, Delft, the Netherlands.\
 https://vannieuwpoort.com/wp-content/uploads/astro05-vanderveldt.pdf.
 
-For more details on the implementation, you can also have a
-look at Karel’s master thesis:\
+For more details on the implementation, you can also have a look at Karel’s master thesis:\
 A Polyphase Filter For GPUs And Multi-Core Processors.\
 https://vannieuwpoort.com/wp-content/uploads/Karel-van-der-Veldt.pdf
 
