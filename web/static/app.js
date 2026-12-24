@@ -1,13 +1,17 @@
-import { getFilter } from "./api.js";
+import { getFilter, getChannelized } from "./api.js";
 import { LineChart } from "./chart.js";
 
 const MAX_COEFFICIENTS = 16384; // the same limit as in server.cc
-const COLORS = { Hamming: "var(--series-1)", Blackman: "var(--series-2)", Gaussian: "var(--series-3)", Kaiser: "var(--series-4)" };
+const COLORS = { Hamming: "var(--series-1)", Blackman: "var(--series-2)", Gaussian: "var(--series-3)", Kaiser: "var(--series-4)",
+                 "Plain FFT": "var(--series-5)" };
 
 const $ = id => document.getElementById(id);
 const channelsInput = $("channels"), tapsInput = $("taps");
+const frequencyInput = $("frequency"), fftInput = $("fft");
 const windowInputs = [...document.querySelectorAll("input[name=window]")];
 const dB = value => `${value.toFixed(1)} dB`;
+// Below -140 dB it is only rounding noise. Adding 0 turns -0 into 0.
+const power = value => value < -140 ? "below -140 dB" : dB(Math.round(value * 10) / 10 + 0);
 
 const responseChart = new LineChart($("response"), {
   label: "Frequency response of the prototype filter. Use the arrow keys to read values, plus and minus to zoom, and 0 to reset the zoom.",
@@ -22,7 +26,14 @@ const coefficientChart = new LineChart($("coefficients"), {
   formatX: x => `n = ${x}`, formatY: y => y.toPrecision(4), formatTick: String,
 });
 
-let filter = null; // the last reply of the server
+const channelChart = new LineChart($("channelized"), {
+  label: "Power in each channel. Use the arrow keys to read values, and the slider above to move the signal.",
+  xTitle: "Frequency", yTitle: "Power (dB)",
+  formatX: (x, k) => `channel ${k % channelized.channels}`, formatY: power, formatTick: String,
+  x2Title: "Channel", step: true, onDrag: x => { frequencyInput.value = x; moveSignal(); },
+});
+
+let filter = null, channelized = null; // the last replies of the server
 
 function fillTable(table, head, rows) {
   const line = (cells, tag) => {
@@ -73,31 +84,88 @@ function draw() {
     Array.from({ length: Math.ceil(length / step) }, (_, i) => [i * step, ...windows.map(w => w.coefficients[i * step].toPrecision(6))]));
 }
 
-// Only one request at a time; while it runs, remember that the settings changed.
-let busy = false, changed = false;
+function drawChannels() {
+  if (!channelized) return;
+  const { channels, frequency, banks } = channelized;
+  const chosen = new Set(windowInputs.filter(input => input.checked).map(input => input.value));
+  if (fftInput.checked) chosen.add("Plain FFT");
+  const shown = banks.filter(bank => chosen.has(bank.name));
 
-async function update() {
+  // Channel 0 is centred at -0.5, which is the same frequency as 0.5: one half
+  // of it is at each end of the band. So it is drawn twice.
+  const around = [...banks[0].power.keys(), 0];
+  // Number every channel, or if there are too many every 2nd, 4th, and so on.
+  let labelStep = 1;
+  while (channels / labelStep > (channels > 100 ? 16 : 32)) labelStep *= 2;
+  channelChart.draw({
+    x: around.map((_, i) => i / channels - 0.5), yRange: [-140, 10],
+    series: shown.map(bank => ({ name: bank.name, color: COLORS[bank.name], y: around.map(k => bank.power[k]) })),
+    markers: [{ x: frequency, label: "signal" }],
+    x2Labels: around.map((k, i) => ({ x: i / channels - 0.5, label: k })).filter((_, i) => i % labelStep === 0),
+  });
+
+  const position = (frequency + 0.5) * channels, nearest = Math.round(position), offset = position - nearest;
+  const wrap = k => (k + channels) % channels, own = wrap(nearest);
+  const next = wrap(nearest + (offset < 0 ? -1 : 1)), other = wrap(nearest + (offset < 0 ? 1 : -1));
+  $("signal-channel").textContent = `Channel ${own}, ${Math.abs(offset).toFixed(2)} channel widths from its centre`;
+  fillTable($("channel-summary"), ["", "In its own channel", "In the nearest other channel", "Worst of the rest"],
+    banks.map(bank => [bank.name, power(bank.power[own]), power(bank.power[next]),
+      power(bank.power.reduce((worst, p, k) => [own, next, other].includes(k) ? worst : Math.max(worst, p), -Infinity))]));
+  fillTable($("channel-table"), ["Channel", ...shown.map(bank => bank.name)],
+    banks[0].power.map((_, k) => [k, ...shown.map(bank => power(bank.power[k]))]));
+}
+
+function drawAll() {
+  draw();
+  drawChannels();
+}
+
+// Makes a function that runs the task, one at a time. If it is called while the
+// task runs, the task runs once more after that, with the latest settings.
+function latest(task) {
+  let busy = false, changed = false;
+  return async () => {
+    changed = true;
+    if (busy) return;
+    busy = true;
+    while (changed) {
+      changed = false;
+      let message = "";
+      try {
+        await task();
+      } catch (error) {
+        message = `Cannot get the data (${error.message.trim()}). Is the server still running?`;
+      }
+      $("error").textContent = message;
+      $("error").hidden = !message;
+      document.body.classList.toggle("stale", message !== "");
+    }
+    busy = false;
+  };
+}
+
+const updateFilter = latest(async () => {
+  filter = await getFilter(channelsInput.value, tapsInput.value);
+  draw();
+});
+
+const updateChannels = latest(async () => {
+  channelized = await getChannelized(channelsInput.value, tapsInput.value, frequencyInput.value);
+  drawChannels();
+});
+
+function update() {
   const channels = +channelsInput.value;
   tapsInput.max = Math.min(64, MAX_COEFFICIENTS / channels); // lowers the value too, if needed
   $("taps-value").textContent = tapsInput.value;
   $("size").textContent = `${(channels * tapsInput.value).toLocaleString("en")} coefficients`;
+  updateFilter();
+  updateChannels();
+}
 
-  changed = true;
-  if (busy) return;
-  busy = true;
-  while (changed) {
-    changed = false;
-    try {
-      filter = await getFilter(channelsInput.value, tapsInput.value);
-      $("error").hidden = true;
-      draw();
-    } catch (error) {
-      $("error").textContent = `Cannot get the filter (${error.message.trim()}). Is the server still running?`;
-      $("error").hidden = false;
-    }
-    document.body.classList.toggle("stale", !$("error").hidden);
-  }
-  busy = false;
+function moveSignal() {
+  $("frequency-value").textContent = (+frequencyInput.value).toFixed(3);
+  updateChannels();
 }
 
 function download() {
@@ -113,7 +181,10 @@ function download() {
 
 channelsInput.addEventListener("input", update);
 tapsInput.addEventListener("input", update);
-for (const input of windowInputs) input.addEventListener("input", draw);
+for (const input of windowInputs) input.addEventListener("input", drawAll);
+fftInput.addEventListener("input", drawChannels);
+frequencyInput.addEventListener("input", moveSignal);
 $("reset-zoom").addEventListener("click", () => responseChart.resetZoom());
 $("download").addEventListener("click", download);
+moveSignal();
 update();

@@ -53,6 +53,25 @@ decides how well those channels are separated. Change its size and window to see
   <button type="button" id="download">Download all coefficients (CSV)</button>
   <details><summary>Show as a table (a selection)</summary><div class="scroll"><table id="coefficient-table"></table></div></details>
 </section>
+
+<section>
+  <h2>Splitting a signal into channels</h2>
+  <p>A signal with a single frequency goes through the filter bank. Drag it across the plot to see how much
+  of it ends up in each channel. With a plain FFT, much more leaks into the other
+  channels, unless the signal is exactly at a channel centre. The frequency is a fraction of the
+  sample rate.</p>
+  <div class="controls">
+    <label>Signal frequency <output id="frequency-value" for="frequency"></output>
+      <input id="frequency" type="range" min="-0.5" max="0.5" step="0.001" value="0.104" autocomplete="off">
+      <span class="unit">fraction of the sample rate</span>
+    </label>
+    <label><input type="checkbox" id="fft" autocomplete="off" checked><i style="background: var(--series-5)"></i>Plain FFT</label>
+    <span id="signal-channel"></span>
+  </div>
+  <div class="chart" id="channelized"></div>
+  <div class="scroll"><table id="channel-summary"></table></div>
+  <details><summary>Show as a table</summary><div class="scroll"><table id="channel-table"></table></div></details>
+</section>
 </main>
 </body>
 </html>

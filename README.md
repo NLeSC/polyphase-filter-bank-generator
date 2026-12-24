@@ -154,10 +154,16 @@ It does this twice, with the same generated filter:
 
 ## Web demo: explore the filter in a browser
 
-Type `make web-demo` and open http://localhost:8080/ in a browser. The page shows the frequency response
-and the coefficients of the prototype filter, and updates them while you change the number of channels,
-the number of taps and the window. Drag over the frequency response to zoom in. The library computes everything, in a small local web server that only
-listens on your own machine. For another port, run `./web/pfb-web-demo [port]`.
+Type `make web-demo` and open http://localhost:8080/ in a browser. Everything on the page updates while you
+change the number of channels, the number of taps and the window. It shows:
+
+- the frequency response of the prototype filter (drag over the plot to zoom in),
+- the coefficients of the filter,
+- how much of a signal with a single frequency ends up in each channel, compared to a plain FFT
+  (drag the signal to change its frequency).
+
+The library computes everything, in a small local web server that only listens on your own machine.
+For another port, run `./web/pfb-web-demo [port]`.
 
 The server uses [cpp-httplib](https://github.com/yhirose/cpp-httplib) (MIT license), which is included in
 `third_party/httplib`.

@@ -12,9 +12,18 @@
 //                      "edge", "nextCentre", "worstBeyond" } ] }
 //     response[i] is the gain in dB, relative to the gain at frequency 0, at
 //     i / pointsPerChannel channel widths from the channel centre.
+//
+//   GET /api/channelize?channels=32&taps=16&frequency=0.104
+//     Sends a signal of one frequency, in cycles per sample from -0.5 to 0.5,
+//     through a PPF with each window type, and through a plain FFT:
+//     { "channels", "taps", "frequency",
+//       "banks": [ { "name", "power": [...] } ] }
+//     power[k] is the power in channel k, in dB relative to a signal at the
+//     centre of a channel. The channels are in the order of PPF.
 
 #include "pfb/FFTWPlannerLock.h"
 #include "pfb/FilterBank.h"
+#include "pfb/PPF.h"
 
 #include "httplib.h"
 
@@ -27,7 +36,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <mutex>
+#include <numbers>
+#include <numeric>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -45,6 +57,8 @@ static const unsigned RESPONSE_RANGE = 4;
 
 static const double MIN_DB = -200.0;
 
+static const WindowType ALL_WINDOWS[] = { WindowType::Hamming, WindowType::Blackman, WindowType::Gaussian, WindowType::Kaiser };
+
 
 static optional<unsigned> parseUnsigned(const string &text)
 {
@@ -54,6 +68,23 @@ static optional<unsigned> parseUnsigned(const string &text)
     return nullopt;
   }
   return value;
+}
+
+
+static optional<double> parseDouble(const string &text)
+{
+  double value = 0.0;
+  auto [end, error] = from_chars(text.data(), text.data() + text.size(), value);
+  if (error != errc() || end != text.data() + text.size() || !isfinite(value)) {
+    return nullopt;
+  }
+  return value;
+}
+
+
+static double toDB(double gain)
+{
+  return max(MIN_DB, 20.0 * log10(gain));
 }
 
 
@@ -82,7 +113,7 @@ static vector<double> responseInDB(const vector<float> &filter, unsigned size)
   vector<double> dB(out.size());
   const double reference = abs(out[0]);
   for (size_t i = 0; i < out.size(); i++) {
-    dB[i] = max(MIN_DB, 20.0 * log10(abs(out[i]) / reference));
+    dB[i] = toDB(abs(out[i]) / reference);
   }
   return dB;
 }
@@ -119,7 +150,7 @@ static string filterJSON(unsigned channels, unsigned taps)
               + ",\"pointsPerChannel\":" + to_string(pointsPerChannel) + ",\"windows\":[";
 
   bool first = true;
-  for (WindowType window : { WindowType::Hamming, WindowType::Blackman, WindowType::Gaussian, WindowType::Kaiser }) {
+  for (WindowType window : ALL_WINDOWS) {
     const vector<float> filter = FilterBank(channels, taps, window).getPrototypeFilter();
     const vector<double> dB = responseInDB(filter, size);
     const size_t nrPoints = min<size_t>(dB.size(), RESPONSE_RANGE * pointsPerChannel + 1);
@@ -142,7 +173,94 @@ static string filterJSON(unsigned channels, unsigned taps)
 }
 
 
-static void handleFilter(const httplib::Request &request, httplib::Response &response)
+// A signal of one frequency, in cycles per sample.
+static vector<fcomplex> makeTone(double frequency, size_t length)
+{
+  vector<fcomplex> tone(length);
+  for (size_t n = 0; n < length; n++) {
+    const double cycles = frequency * n;
+    tone[n] = polar(1.0f, (float) (2.0 * numbers::pi * (cycles - floor(cycles))));
+  }
+  return tone;
+}
+
+
+// The power of a signal of one frequency in each channel of a PPF.
+static vector<double> channelizeWithPPF(unsigned channels, unsigned taps, WindowType window, double frequency)
+{
+  // The filters are filled after `taps` frames; from then on the power of a
+  // single frequency is the same in every frame, so the last one will do.
+  const unsigned frames = taps + 1;
+  vector<fcomplex> out(channels * frames);
+  PPF(channels, taps, frames, window).filter(makeTone(frequency, out.size()), out);
+
+  const vector<float> filter = FilterBank(channels, taps, window).getPrototypeFilter();
+  const double reference = accumulate(filter.begin(), filter.end(), 0.0);
+
+  vector<double> power(channels);
+  for (unsigned k = 0; k < channels; k++) {
+    power[k] = toDB(abs(out[k * frames + frames - 1]) / reference);
+  }
+  return power;
+}
+
+
+// The same for a plain FFT of `channels` samples, with the channels in the
+// order of PPF.
+static vector<double> channelizeWithFFT(unsigned channels, double frequency)
+{
+  vector<fcomplex> data = makeTone(frequency, channels);
+  auto *buffer = reinterpret_cast<fftwf_complex *>(data.data());
+
+  fftwf_plan plan;
+  {
+    lock_guard<mutex> lock(fftwPlannerMutex());
+    plan = fftwf_plan_dft_1d(channels, buffer, buffer, FFTW_FORWARD, FFTW_ESTIMATE); // keeps the data
+  }
+  if (plan == nullptr) {
+    throw runtime_error("cannot create an FFTW plan");
+  }
+  fftwf_execute(plan);
+  {
+    lock_guard<mutex> lock(fftwPlannerMutex());
+    fftwf_destroy_plan(plan);
+  }
+
+  vector<double> power(channels);
+  for (unsigned k = 0; k < channels; k++) {
+    power[k] = toDB(abs(data[(k + channels / 2) % channels]) / channels);
+  }
+  return power;
+}
+
+
+static string channelizeJSON(unsigned channels, unsigned taps, double frequency)
+{
+  string json = "{\"channels\":" + to_string(channels) + ",\"taps\":" + to_string(taps) + ",\"frequency\":";
+  append(json, "%.9g", frequency);
+  json += ",\"banks\":[";
+
+  auto appendBank = [&json](const char *name, const vector<double> &power) {
+    json += string("{\"name\":\"") + name + "\",\"power\":";
+    appendArray(json, "%.2f", power.data(), power.size());
+    json += '}';
+  };
+  for (WindowType window : ALL_WINDOWS) {
+    appendBank(toString(window), channelizeWithPPF(channels, taps, window, frequency));
+    json += ',';
+  }
+  appendBank("Plain FFT", channelizeWithFFT(channels, frequency));
+  return json + "]}";
+}
+
+
+struct Size {
+  unsigned channels, taps;
+};
+
+// The size of the filter bank in the request. If it is missing or not allowed,
+// this returns no value and makes the response an error.
+static optional<Size> getSize(const httplib::Request &request, httplib::Response &response)
 {
   const auto channels = parseUnsigned(request.get_param_value("channels"));
   const auto taps = parseUnsigned(request.get_param_value("taps"));
@@ -153,9 +271,33 @@ static void handleFilter(const httplib::Request &request, httplib::Response &res
     response.set_content("channels must be even and from " + to_string(MIN_CHANNELS) + " to " + to_string(MAX_CHANNELS)
                          + ", taps from " + to_string(MIN_TAPS) + " to " + to_string(MAX_TAPS)
                          + ", and channels * taps at most " + to_string(MAX_COEFFICIENTS) + "\n", "text/plain");
+    return nullopt;
+  }
+  return Size { *channels, *taps };
+}
+
+
+static void handleFilter(const httplib::Request &request, httplib::Response &response)
+{
+  if (const auto size = getSize(request, response)) {
+    response.set_content(filterJSON(size->channels, size->taps), "application/json");
+  }
+}
+
+
+static void handleChannelize(const httplib::Request &request, httplib::Response &response)
+{
+  const auto size = getSize(request, response);
+  if (!size) {
     return;
   }
-  response.set_content(filterJSON(*channels, *taps), "application/json");
+  const auto frequency = parseDouble(request.get_param_value("frequency"));
+  if (!frequency || abs(*frequency) > 0.5) {
+    response.status = 400;
+    response.set_content("frequency must be from -0.5 to 0.5\n", "text/plain");
+    return;
+  }
+  response.set_content(channelizeJSON(size->channels, size->taps, *frequency), "application/json");
 }
 
 
@@ -181,6 +323,7 @@ int main(int argc, char *argv[])
     return EXIT_FAILURE;
   }
   server.Get("/api/filter", handleFilter);
+  server.Get("/api/channelize", handleChannelize);
 
   if (!server.bind_to_port("127.0.0.1", *port)) {
     fprintf(stderr, "%s: cannot listen on port %u; is it in use? Try another: %s [port]\n", argv[0], *port, argv[0]);

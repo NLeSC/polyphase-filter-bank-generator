@@ -30,9 +30,13 @@ function ticks(min, max, count) {
 }
 
 export class LineChart {
-  // options: label, xTitle, yTitle, formatX(x), formatY(y, span), formatTick(y), where
+  // options: label, xTitle, yTitle, formatX(x, index), formatY(y, span), formatTick(y), where
   //          span is the height of the visible part; for zoom also: zoom: true,
-  //          minYSpan, onZoom(zoomed)
+  //          minYSpan, onZoom(zoomed). With step: true every value is drawn as a
+  //          flat piece around its x. With onDrag(x), dragging does not zoom but
+  //          reports where the pointer is. x2Title: the name of a second row of
+  //          labels under the x-axis, which draw() gets as x2Labels; both names are
+  //          then at the left of their rows.
   constructor(container, options) {
     this.container = container;
     this.options = options;
@@ -54,6 +58,21 @@ export class LineChart {
       if (this.start) this.drawBox(at); else this.pointAt(at.x);
     });
     this.svg.addEventListener("pointerleave", () => this.hide());
+    if (options.onDrag) {
+      this.svg.classList.add("draggable");
+      const drag = event => {
+        this.hide();
+        options.onDrag(this.sx.invert(clamp(this.position(event).x, X0, X1)));
+      };
+      this.svg.addEventListener("pointerdown", event => {
+        if (event.button !== 0 || !this.data) return;
+        this.svg.setPointerCapture(event.pointerId);
+        this.dragging = true;
+        drag(event);
+      });
+      this.svg.addEventListener("pointermove", event => { if (this.dragging) drag(event); });
+      for (const type of ["pointerup", "pointercancel"]) this.svg.addEventListener(type, () => { this.dragging = false; });
+    }
     if (options.zoom) {
       this.svg.classList.add("zoomable");
       this.svg.addEventListener("pointerdown", event => {
@@ -74,7 +93,7 @@ export class LineChart {
   }
 
   // data: x: [], series: [{ name, color, y: [] }], yRange: [min, max],
-  //       markers: [{ x, label }] (vertical reference lines)
+  //       markers: [{ x, label }] (vertical reference lines), x2Labels: [{ x, label }]
   draw(data) {
     this.data = data;
     const { x, series, yRange, markers = [] } = data;
@@ -105,8 +124,16 @@ export class LineChart {
     for (const v of ticks(xMin, xMax, 8)) {
       svg("text", { class: "tick", x: this.sx(v), y: Y0 + 18, "text-anchor": "middle" }, this.svg, String(v));
     }
+    if (this.options.x2Title) {
+      svg("text", { class: "title", x: 0, y: Y0 + 18 }, this.svg, this.options.xTitle);
+      svg("text", { class: "title", x: 0, y: Y0 + 36 }, this.svg, this.options.x2Title);
+      for (const { x, label } of data.x2Labels) {
+        svg("text", { class: "tick", x: this.sx(x), y: Y0 + 36, "text-anchor": "middle" }, this.svg, label);
+      }
+    } else {
+      svg("text", { class: "title", x: (X0 + X1) / 2, y: HEIGHT - 6, "text-anchor": "middle" }, this.svg, this.options.xTitle);
+    }
     svg("line", { class: "axis", x1: X0, x2: X1, y1: Y0, y2: Y0 }, this.svg);
-    svg("text", { class: "title", x: (X0 + X1) / 2, y: HEIGHT - 6, "text-anchor": "middle" }, this.svg, this.options.xTitle);
     svg("text", { class: "title", x: X0, y: 12 }, this.svg, this.options.yTitle);
 
     for (const marker of markers) {
@@ -117,7 +144,12 @@ export class LineChart {
     }
     for (const s of series) {
       let d = "";
-      for (let i = from; i <= to; i++) d += `${i > from ? "L" : "M"}${this.sx(x[i]).toFixed(2)} ${this.sy(s.y[i]).toFixed(2)}`;
+      const half = this.options.step ? (x[1] - x[0]) / 2 : 0;
+      for (let i = from; i <= to; i++) {
+        const y = this.sy(s.y[i]).toFixed(2);
+        d += `${i > from ? "L" : "M"}${this.sx(x[i] - half).toFixed(2)} ${y}`;
+        if (half) d += `L${this.sx(x[i] + half).toFixed(2)} ${y}`;
+      }
       svg("path", { class: "line", d, "clip-path": `url(#${this.clipId})`, style: `stroke: ${s.color}` }, this.svg);
     }
 
@@ -218,7 +250,7 @@ export class LineChart {
     svg("line", { class: "crosshair", x1: px, x2: px, y1: Y1, y2: Y0 }, this.hover);
 
     const heading = document.createElement("div");
-    heading.textContent = this.options.formatX(x[index]);
+    heading.textContent = this.options.formatX(x[index], index);
     this.tooltip.replaceChildren(heading);
     for (const s of series) {
       const py = this.sy(s.y[index]);
