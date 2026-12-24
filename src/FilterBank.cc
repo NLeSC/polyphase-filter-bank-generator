@@ -78,32 +78,20 @@ void gaussian(unsigned n, double a, double d[])
 }
 
 
-// Compute the modified Bessel function I_0(x) for any real x.
-// This method was taken from the ROOT package, See http://root.cern.ch/root.
-// It was released under the GNU LESSER GENERAL PUBLIC LICENSE Version 2.1
+// Compute the modified Bessel function I_0(x) for any real x, with its power
+// series: the sum over k >= 0 of ((x / 2)^k / k!)^2. All terms are positive, so
+// no precision is lost to cancellation; stop when a term no longer changes the sum.
 double besselI0(double x)
 {
-  // Parameters of the polynomial approximation
-  const double p1 = 1.0, p2 = 3.5156229, p3 = 3.0899424, p4 = 1.2067492, p5 = 0.2659732, p6 = 3.60768e-2, p7 = 4.5813e-3;
+  const double q = x * x / 4;
+  double term = 1.0, sum = 1.0;
 
-  const double q1 = 0.39894228, q2 = 1.328592e-2, q3 = 2.25319e-3, q4 = -1.57565e-3, q5 = 9.16281e-3, q6 = -2.057706e-2, q7 = 2.635537e-2, q8 = -1.647633e-2,
-      q9 = 3.92377e-3;
-
-  const double k1 = 3.75;
-  double ax = fabs(x);
-
-  double y = 0, result = 0;
-
-  if (ax < k1) {
-    double xx = x / k1;
-    y = xx * xx;
-    result = p1 + y * (p2 + y * (p3 + y * (p4 + y * (p5 + y * (p6 + y * p7)))));
-  } else {
-    y = k1 / ax;
-    result = (exp(ax) / sqrt(ax)) * (q1 + y * (q2 + y * (q3 + y * (q4 + y * (q5 + y * (q6 + y * (q7 + y * (q8 + y * q9))))))));
+  for (unsigned k = 1; term > sum * 1e-17; k++) {
+    term *= q / ((double) k * k);
+    sum += term;
   }
 
-  return result;
+  return sum;
 }
 
 
