@@ -10,9 +10,11 @@ const windowInputs = [...document.querySelectorAll("input[name=window]")];
 const dB = value => `${value.toFixed(1)} dB`;
 
 const responseChart = new LineChart($("response"), {
-  label: "Frequency response of the prototype filter. Use the arrow keys to read values.",
+  label: "Frequency response of the prototype filter. Use the arrow keys to read values, plus and minus to zoom, and 0 to reset the zoom.",
   xTitle: "Distance from the channel centre (channel widths)", yTitle: "Gain (dB)",
-  formatX: x => `${x.toFixed(3)} channel widths`, formatY: dB, formatTick: String,
+  formatX: x => `${x.toFixed(3)} channel widths`, formatTick: String,
+  formatY: (y, span) => `${y.toFixed(span < 1 ? 4 : span < 20 ? 2 : 1)} dB`,
+  zoom: true, minYSpan: 0.01, onZoom: zoomed => { $("reset-zoom").disabled = !zoomed; },
 });
 const coefficientChart = new LineChart($("coefficients"), {
   label: "Coefficients of the prototype filter. Use the arrow keys to read values.",
@@ -112,5 +114,6 @@ function download() {
 channelsInput.addEventListener("input", update);
 tapsInput.addEventListener("input", update);
 for (const input of windowInputs) input.addEventListener("input", draw);
+$("reset-zoom").addEventListener("click", () => responseChart.resetZoom());
 $("download").addEventListener("click", download);
 update();

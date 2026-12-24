@@ -37,6 +37,9 @@ section { background: var(--surface); border: 1px solid var(--border); border-ra
 
 .chart { position: relative; }
 .chart svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
+.chart svg.zoomable { cursor: crosshair; user-select: none; -webkit-user-select: none; }
+.zoom-box { fill: var(--series-1); fill-opacity: 0.12; stroke: var(--text-secondary); }
+.zoom button { margin: 0 8px 0 0; }
 .grid { stroke: var(--grid); }
 .axis { stroke: var(--axis); }
 .crosshair { stroke: var(--text-secondary); }

@@ -111,8 +111,8 @@ static void appendArray(string &json, const char *format, const T *values, size_
 static string filterJSON(unsigned channels, unsigned taps)
 {
   // A multiple of channels, so that channel edges and centres fall exactly on
-  // a point, and at least four points per side lobe.
-  const unsigned pointsPerChannel = max(128u, 4 * taps);
+  // a point, and enough points per side lobe to zoom in on them.
+  const unsigned pointsPerChannel = max(512u, 8 * taps);
   const unsigned size = channels * pointsPerChannel;
 
   string json = "{\"channels\":" + to_string(channels) + ",\"taps\":" + to_string(taps)
@@ -129,7 +129,7 @@ static string filterJSON(unsigned channels, unsigned taps)
     json += string("{\"name\":\"") + toString(window) + "\",\"coefficients\":";
     appendArray(json, "%.9g", filter.data(), filter.size());
     json += ",\"response\":";
-    appendArray(json, "%.2f", dB.data(), nrPoints);
+    appendArray(json, "%.4f", dB.data(), nrPoints);
     json += ",\"edge\":";
     append(json, "%.2f", dB[pointsPerChannel / 2]);
     json += ",\"nextCentre\":";
