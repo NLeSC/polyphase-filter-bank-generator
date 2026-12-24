@@ -52,11 +52,11 @@ Please cite this paper if this code is useful to you (see [Citing this work](#ci
 
 This code needs a C++20 compiler (for example GCC 10 or newer) and FFTW3. (On Debian / Ubuntu based systems, you can use `sudo apt install libfftw3-dev` to install FFTW3.)
 CMake 3.21 or newer is needed to build and install the library; for a quick build in this directory, make is enough.
-Gnuplot is used to show the output, but this is optional.
+Gnuplot is used to show the output, but this is optional. The output can also be shown with the web demo (see below).
 
 ## Compiling the code
 
-The code is a library, pfb (version 0.1.0): public headers in `include/pfb`, sources in `src`.
+The code is a library, called pfb. The public headers are in `include/pfb`, sources in `src`.
 
 With CMake, to build the library, the tests and the demos, run the tests, and install:
 
@@ -132,6 +132,14 @@ Type `make test` (or run `ctest` in the CMake build directory). This builds and 
 
 The tests need no extra tools. To regenerate the reference data, run `octave --no-gui -q tests/gen_fir2_reference.m`; this needs the Octave signal package.
 
+## Visualizing the output
+
+You can show the filter constants of the filter bank by running `make plot`.
+This will generate a small filter bank with 32 channels, and 16 filter taps per channel, using all different window options.
+The filter constants are saved to a file called `demo/[WINDOW]-example.data`. Next, gnuplot is used to plot the data, saving the result to `demo/example.pdf`.
+
+![Filter constants for the four window types](demo/example.jpg)
+
 ## Reconstruction demo: splitting a signal into channels and back
 
 Type `make demo`. This sends known signals (a tone at a channel centre, a tone at a channel edge,
@@ -168,16 +176,16 @@ again, critically sampled and 2x oversampled (for up to 1,024 coefficients).
 The library computes everything, in a small local web server that only listens on your own machine.
 For another port, run `./web/pfb-web-demo [port]`.
 
+The polyphase filter:
+
+![The web demo: the frequency response of the filter](web/screenshot-filter.png)
+
+The inverse polyphase filter, with a signal at a channel edge, where critical sampling does not bring it back correctly:
+
+![The web demo: the error of the combined signal, and the signal itself](web/screenshot-inverse.png)
+
 The server uses [cpp-httplib](https://github.com/yhirose/cpp-httplib) (MIT license), which is included in
 `third_party/httplib`.
-
-## Visualizing the output
-
-You can show the filter constants of the filter bank by running `make plot`.
-This will generate a small filter bank with 32 channels, and 16 filter taps per channel, using all different window options.
-The filter constants are saved to a file called `demo/[WINDOW]-example.data`. Next, gnuplot is used to plot the data, saving the result to `demo/example.pdf`.
-
-![Filter constants for the four window types](demo/example.jpg)
 
 
 ## Citing this work
