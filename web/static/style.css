@@ -18,15 +18,22 @@ body { margin: 0; background: var(--page); color: var(--text); font: 16px/1.5 sy
 main { max-width: 940px; margin: 0 auto; padding: 24px 16px 48px; }
 h1 { font-size: 26px; line-height: 1.25; margin: 0 0 8px; }
 h2 { font-size: 18px; margin: 0; }
+h3 { font-size: 16px; margin: 24px 0 0; }
 p { margin: 4px 0 16px; max-width: 70ch; }
 section p, #size, #signal-channel, .unit { color: var(--text-secondary); font-size: 14px; }
+
+.tabs { display: flex; flex-wrap: wrap; gap: 4px 24px; border-bottom: 1px solid var(--axis); }
+.tabs button { margin-bottom: -1px; padding: 8px 0; border: 0; border-bottom: 3px solid transparent; background: none;
+               color: var(--text-secondary); cursor: pointer; }
+.tabs button:hover { color: var(--text); }
+.tabs button[aria-selected=true] { border-color: var(--series-1); color: var(--text); font-weight: 600; }
 
 form, .controls { display: flex; flex-wrap: wrap; gap: 8px 28px; align-items: center; }
 form { position: sticky; top: 0; z-index: 2; padding: 12px 0; background: var(--page); }
 form label, .controls label { display: inline-flex; align-items: center; gap: 8px; }
 .controls { margin-bottom: 12px; }
-#frequency { width: 240px; }
-#frequency-value { min-width: 6ch; text-align: right; }
+.frequency { width: 240px; }
+.controls output.frequency-value { min-width: 6ch; text-align: right; }
 form output, .controls output { min-width: 2ch; font-weight: 600; font-variant-numeric: tabular-nums; }
 select, button { font: inherit; padding: 4px 8px; }
 section button { margin-top: 12px; font-size: 14px; }
@@ -48,6 +55,9 @@ section { background: var(--surface); border: 1px solid var(--border); border-ra
 .crosshair { stroke: var(--text-secondary); }
 .marker { stroke: var(--text-secondary); stroke-width: 1.5; stroke-dasharray: 6 4; }
 .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.dots { fill: none; stroke-width: 6; stroke-linecap: round; }
+.line.reference { stroke-width: 5; }
+.dots.reference { stroke-width: 10; }
 .dot { stroke: var(--surface); stroke-width: 2; }
 .tick, .title { fill: var(--text-secondary); font-size: 12px; }
 .tick { font-variant-numeric: tabular-nums; }

@@ -155,12 +155,15 @@ It does this twice, with the same generated filter:
 ## Web demo: explore the filter in a browser
 
 Type `make web-demo` and open http://localhost:8080/ in a browser. Everything on the page updates while you
-change the number of channels, the number of taps and the window. It shows:
+change the number of channels, the number of taps and the window. The first tab, "Polyphase filter", shows:
 
 - the frequency response of the prototype filter (drag over the plot to zoom in),
-- the coefficients of the filter,
+- the coefficients of the filter, and
 - how much of a signal with a single frequency ends up in each channel, compared to a plain FFT
   (drag the signal to change its frequency).
+
+The second tab, "Inverse Polyphase filter", shows how well the signal comes back when the channels are combined
+again, critically sampled and 2x oversampled (for up to 1,024 coefficients).
 
 The library computes everything, in a small local web server that only listens on your own machine.
 For another port, run `./web/pfb-web-demo [port]`.

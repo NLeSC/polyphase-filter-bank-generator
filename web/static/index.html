@@ -14,6 +14,11 @@
 <p>A polyphase filter bank splits a signal into frequency channels. A low-pass filter
 decides how well those channels are separated. Change its size and window to see what happens.</p>
 
+<div class="tabs" role="tablist" aria-label="Direction">
+  <button type="button" role="tab" id="forward-tab" aria-controls="forward-panel" aria-selected="true">Polyphase filter</button>
+  <button type="button" role="tab" id="inverse-tab" aria-controls="inverse-panel" aria-selected="false" tabindex="-1">Inverse Polyphase filter</button>
+</div>
+
 <form onsubmit="return false">
   <label>Channels
     <select id="channels" autocomplete="off">
@@ -34,6 +39,7 @@ decides how well those channels are separated. Change its size and window to see
 </form>
 <p id="error" role="alert" hidden></p>
 
+<div role="tabpanel" id="forward-panel" aria-labelledby="forward-tab">
 <section>
   <h2>Frequency response</h2>
   <p>How much of a signal gets through, by its distance from the channel centre. Ideally that is
@@ -61,8 +67,8 @@ decides how well those channels are separated. Change its size and window to see
   channels, unless the signal is exactly at a channel centre. The frequency is a fraction of the
   sample rate.</p>
   <div class="controls">
-    <label>Signal frequency <output id="frequency-value" for="frequency"></output>
-      <input id="frequency" type="range" min="-0.5" max="0.5" step="0.001" value="0.104" autocomplete="off">
+    <label>Signal frequency <output id="frequency-value" class="frequency-value" for="frequency"></output>
+      <input id="frequency" class="frequency" type="range" min="-0.5" max="0.5" step="0.001" value="0.104" autocomplete="off">
       <span class="unit">fraction of the sample rate</span>
     </label>
     <label><input type="checkbox" id="fft" autocomplete="off" checked><i style="background: var(--series-5)"></i>Plain FFT</label>
@@ -72,6 +78,38 @@ decides how well those channels are separated. Change its size and window to see
   <div class="scroll"><table id="channel-summary"></table></div>
   <details><summary>Show as a table</summary><div class="scroll"><table id="channel-table"></table></div></details>
 </section>
+
+</div>
+
+<div role="tabpanel" id="inverse-panel" aria-labelledby="inverse-tab" hidden>
+<section>
+  <h2>Putting the channels back together</h2>
+  <p>The channels are combined into one signal again. If the channels together have as many samples as the
+  original signal (critically sampled), a signal near a channel edge does not come back correctly. With twice
+  as many samples (2x oversampled), it does. Drag the signal to a channel edge to see the difference.</p>
+  <p id="too-large" hidden>This works for up to 1,024 coefficients; more would take too long to compute.
+  Choose fewer channels or taps.</p>
+  <div id="reconstruction">
+    <div class="controls">
+      <label>Signal frequency <output id="frequency2-value" class="frequency-value" for="frequency2"></output>
+        <input id="frequency2" class="frequency" type="range" min="-0.5" max="0.5" step="0.001" value="0.104" autocomplete="off">
+        <span class="unit">fraction of the sample rate</span>
+      </label>
+      <div class="windows" role="radiogroup" aria-label="Sampling">
+        <label><input type="radio" name="sampling" value="critical" autocomplete="off" checked>Critically sampled</label>
+        <label><input type="radio" name="sampling" value="oversampled" autocomplete="off">2x oversampled</label>
+      </div>
+    </div>
+    <div class="chart" id="error-chart"></div>
+    <div class="scroll"><table id="error-summary"></table></div>
+    <details><summary>Show as a table</summary><div class="scroll"><table id="error-table"></table></div></details>
+    <h3>The signal itself</h3>
+    <p>The thick line is the original signal, and the other lines are what comes back. The dots are the samples.</p>
+    <div class="chart" id="signal-chart"></div>
+    <details><summary>Show as a table</summary><div class="scroll"><table id="signal-table"></table></div></details>
+  </div>
+</section>
+</div>
 </main>
 </body>
 </html>

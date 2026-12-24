@@ -14,3 +14,7 @@ export function getFilter(channels, taps) {
 export function getChannelized(channels, taps, frequency) {
   return get(`api/channelize?channels=${channels}&taps=${taps}&frequency=${frequency}`);
 }
+
+export function getReconstructed(channels, taps, frequency, windows) {
+  return get(`api/reconstruct?channels=${channels}&taps=${taps}&frequency=${frequency}&windows=${windows.join(",")}`);
+}

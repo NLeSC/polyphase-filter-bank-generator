@@ -20,9 +20,22 @@
 //       "banks": [ { "name", "power": [...] } ] }
 //     power[k] is the power in channel k, in dB relative to a signal at the
 //     centre of a channel. The channels are in the order of PPF.
+//
+//   GET /api/reconstruct?channels=32&taps=16&frequency=0.104&windows=Hamming,Kaiser
+//     Splits a signal of one frequency into channels and combines them again,
+//     both critically sampled and 2x oversampled:
+//     { "channels", "taps", "frequency", "original": [...],
+//       "banks": [ { "name", "critical": RESULT, "oversampled": RESULT } ] }
+//     where RESULT is { "signal": [...], "error", "errors": [...] }.
+//     original and signal are the real parts of the same piece of the input and
+//     the output. error is the power of their difference, in dB relative to the
+//     signal. errors[i] is the error for a signal at i / (2 * (size - 1))
+//     channel widths from a channel centre; it is the same for every channel.
 
 #include "pfb/FFTWPlannerLock.h"
 #include "pfb/FilterBank.h"
+#include "pfb/InversePPF.h"
+#include "pfb/OversampledPPF.h"
 #include "pfb/PPF.h"
 
 #include "httplib.h"
@@ -35,12 +48,16 @@
 #include <complex>
 #include <cstdio>
 #include <cstdlib>
+#include <future>
+#include <map>
+#include <memory>
 #include <mutex>
 #include <numbers>
 #include <numeric>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <vector>
 
 using namespace std;
@@ -54,6 +71,19 @@ static const unsigned MAX_COEFFICIENTS = 16384;
 
 // The part of the response that is sent, in channel widths.
 static const unsigned RESPONSE_RANGE = 4;
+
+// Designing the oversampled synthesis filter takes time proportional to the cube
+// of the number of coefficients: some 0.2 s for this many.
+static const unsigned MAX_RECONSTRUCT_COEFFICIENTS = 1024;
+
+// The number of samples of the signals that is sent.
+static const unsigned SIGNAL_LENGTH = 64;
+
+// The curves through these samples have this many points per sample.
+static const unsigned CURVE_POINTS = 8;
+
+// The number of frequencies from a channel centre to its edge, both included.
+static const unsigned ERROR_POINTS = 33;
 
 static const double MIN_DB = -200.0;
 
@@ -254,6 +284,188 @@ static string channelizeJSON(unsigned channels, unsigned taps, double frequency)
 }
 
 
+// The real part of the smooth curve through the output for makeTone(frequency),
+// from the sample where `actual` and `expected` start, up to SIGNAL_LENGTH - 1
+// samples later. The output divided by the input repeats every `period` samples.
+// So the output is a sum of `period` tones, 1 / period apart, and the curve is that
+// sum between the samples, with every tone at its frequency from -0.5 to 0.5.
+static vector<float> makeCurve(const fcomplex *actual, const fcomplex *expected, unsigned period, double frequency)
+{
+  vector<double> curve((SIGNAL_LENGTH - 1) * CURVE_POINTS + 1);
+  for (unsigned k = 0; k < period; k++) {
+    complex<double> amplitude = 0.0;
+    for (unsigned n = 0; n < period; n++) {
+      const complex<double> ratio = complex<double>(actual[n]) * conj(complex<double>(expected[n])); // |expected| is 1
+      amplitude += ratio * polar(1.0 / period, -2.0 * numbers::pi * (k * n % period) / period);
+    }
+    amplitude *= complex<double>(expected[0]);
+
+    double toneFrequency = frequency;
+    if (k > 0) {
+      toneFrequency += (double) k / period;
+      toneFrequency -= round(toneFrequency);
+    }
+    for (size_t i = 0; i < curve.size(); i++) {
+      curve[i] += (amplitude * polar(1.0, 2.0 * numbers::pi * toneFrequency * i / CURVE_POINTS)).real();
+    }
+  }
+  return vector<float>(curve.begin(), curve.end());
+}
+
+
+// A PPF followed by its inverse.
+class RoundTrip
+{
+  public:
+    RoundTrip(unsigned channels, unsigned taps, unsigned hop, WindowType window)
+    :
+      channels(channels),
+      // The input that is compared starts at `start`. The matching output comes
+      // getDelay() samples later, when nothing from before this call is left.
+      start((taps + 2) * channels),
+      compared((max(SIGNAL_LENGTH, channels) + channels - 1) / channels * channels),
+      length(2 * taps * channels + 2 * channels + compared),
+      analysis(channels, taps, hop, length / hop, window),
+      synthesis(channels, taps, hop, length / hop, window)
+    {
+      errors.reserve(ERROR_POINTS);
+      for (unsigned i = 0; i < ERROR_POINTS; i++) {
+        errors.push_back(run((double) i / (2 * (ERROR_POINTS - 1) * channels), false).error);
+      }
+    }
+
+    struct Result {
+      vector<float> original, signal;           // SIGNAL_LENGTH samples
+      vector<float> originalCurve, signalCurve; // CURVE_POINTS per sample
+      double error;
+    };
+
+    // Not const, and not thread-safe: the filters keep a history.
+    Result run(double frequency, bool withCurves = true)
+    {
+      const vector<fcomplex> in = makeTone(frequency, length);
+      vector<fcomplex> split(channels * analysis.getNrFramesPerCall()), out(length);
+      analysis.filter(in, split);
+      synthesis.filter(split, out);
+
+      // The error repeats every `channels` samples, and `compared` is a multiple.
+      Result result;
+      double power = 0.0;
+      for (unsigned i = 0; i < compared; i++) {
+        const fcomplex expected = in[start + i], actual = out[start + i + synthesis.getDelay()];
+        power += norm(complex<double>(actual) - complex<double>(expected));
+        if (i < SIGNAL_LENGTH) {
+          result.original.push_back(expected.real());
+          result.signal.push_back(actual.real());
+        }
+      }
+      result.error = toDB(sqrt(power / compared)); // the signal has power 1
+      if (withCurves) {
+        const fcomplex *expected = &in[start], *actual = &out[start + synthesis.getDelay()];
+        result.originalCurve = makeCurve(expected, expected, 1, frequency);
+        result.signalCurve = makeCurve(actual, expected, channels, frequency);
+      }
+      return result;
+    }
+
+    const vector<double> &getErrors() const { return errors; }
+
+  private:
+    unsigned channels, start, compared, length;
+    OversampledPPF analysis;
+    InversePPF synthesis;
+    vector<double> errors;
+};
+
+
+struct RoundTrips {
+  RoundTrips(unsigned channels, unsigned taps, WindowType window)
+  :
+    critical(channels, taps, channels, window), oversampled(channels, taps, channels / 2, window)
+  {
+  }
+
+  mutex lock; // hold this while using them
+  RoundTrip critical, oversampled;
+};
+
+
+// These take long to make, so keep the ones we have.
+static shared_ptr<RoundTrips> getRoundTrips(unsigned channels, unsigned taps, WindowType window)
+{
+  static mutex cacheLock;
+  static map<tuple<unsigned, unsigned, WindowType>, shared_ptr<RoundTrips>> cache;
+  const auto key = make_tuple(channels, taps, window);
+  {
+    lock_guard<mutex> guard(cacheLock);
+    if (const auto found = cache.find(key); found != cache.end()) {
+      return found->second;
+    }
+  }
+
+  auto roundTrips = make_shared<RoundTrips>(channels, taps, window);
+
+  lock_guard<mutex> guard(cacheLock);
+  if (cache.size() >= 256) {
+    cache.clear();
+  }
+  cache[key] = roundTrips;
+  return roundTrips;
+}
+
+
+static string reconstructJSON(unsigned channels, unsigned taps, double frequency, const vector<WindowType> &windows)
+{
+  struct Results {
+    RoundTrip::Result critical, oversampled;
+    vector<double> criticalErrors, oversampledErrors;
+  };
+
+  vector<future<Results>> futures;
+  for (WindowType window : windows) {
+    futures.push_back(async(launch::async, [=] {
+      const auto roundTrips = getRoundTrips(channels, taps, window);
+      lock_guard<mutex> guard(roundTrips->lock);
+      return Results { roundTrips->critical.run(frequency), roundTrips->oversampled.run(frequency),
+                       roundTrips->critical.getErrors(), roundTrips->oversampled.getErrors() };
+    }));
+  }
+
+  string json = "{\"channels\":" + to_string(channels) + ",\"taps\":" + to_string(taps) + ",\"frequency\":";
+  append(json, "%.9g", frequency);
+
+  auto appendResult = [&json](const char *name, const RoundTrip::Result &result, const vector<double> &errors) {
+    json += string(",\"") + name + "\":{\"signal\":";
+    appendArray(json, "%.5f", result.signal.data(), result.signal.size());
+    json += ",\"curve\":";
+    appendArray(json, "%.4f", result.signalCurve.data(), result.signalCurve.size());
+    json += ",\"error\":";
+    append(json, "%.2f", result.error);
+    json += ",\"errors\":";
+    appendArray(json, "%.2f", errors.data(), errors.size());
+    json += '}';
+  };
+
+  string original = "[]", originalCurve = "[]", banks;
+  for (size_t i = 0; i < windows.size(); i++) {
+    const Results results = futures[i].get();
+    if (i == 0) {
+      original.clear();
+      appendArray(original, "%.5f", results.critical.original.data(), results.critical.original.size());
+      originalCurve.clear();
+      appendArray(originalCurve, "%.4f", results.critical.originalCurve.data(), results.critical.originalCurve.size());
+    }
+    swap(json, banks);
+    json += string(i > 0 ? "," : "") + "{\"name\":\"" + toString(windows[i]) + '"';
+    appendResult("critical", results.critical, results.criticalErrors);
+    appendResult("oversampled", results.oversampled, results.oversampledErrors);
+    json += '}';
+    swap(json, banks);
+  }
+  return json + ",\"original\":" + original + ",\"originalCurve\":" + originalCurve + ",\"banks\":[" + banks + "]}";
+}
+
+
 struct Size {
   unsigned channels, taps;
 };
@@ -285,19 +497,52 @@ static void handleFilter(const httplib::Request &request, httplib::Response &res
 }
 
 
+// The same for the frequency of the signal.
+static optional<double> getFrequency(const httplib::Request &request, httplib::Response &response)
+{
+  const auto frequency = parseDouble(request.get_param_value("frequency"));
+  if (!frequency || abs(*frequency) > 0.5) {
+    response.status = 400;
+    response.set_content("frequency must be from -0.5 to 0.5\n", "text/plain");
+    return nullopt;
+  }
+  return frequency;
+}
+
+
 static void handleChannelize(const httplib::Request &request, httplib::Response &response)
 {
   const auto size = getSize(request, response);
   if (!size) {
     return;
   }
-  const auto frequency = parseDouble(request.get_param_value("frequency"));
-  if (!frequency || abs(*frequency) > 0.5) {
-    response.status = 400;
-    response.set_content("frequency must be from -0.5 to 0.5\n", "text/plain");
+  if (const auto frequency = getFrequency(request, response)) {
+    response.set_content(channelizeJSON(size->channels, size->taps, *frequency), "application/json");
+  }
+}
+
+
+static void handleReconstruct(const httplib::Request &request, httplib::Response &response)
+{
+  const auto size = getSize(request, response);
+  if (!size) {
     return;
   }
-  response.set_content(channelizeJSON(size->channels, size->taps, *frequency), "application/json");
+  if (size->channels * size->taps > MAX_RECONSTRUCT_COEFFICIENTS) {
+    response.status = 400;
+    response.set_content("channels * taps must be at most " + to_string(MAX_RECONSTRUCT_COEFFICIENTS) + "\n", "text/plain");
+    return;
+  }
+  const string names = "," + request.get_param_value("windows") + ",";
+  vector<WindowType> windows;
+  for (WindowType window : ALL_WINDOWS) {
+    if (names.find(string(",") + toString(window) + ",") != string::npos) {
+      windows.push_back(window);
+    }
+  }
+  if (const auto frequency = getFrequency(request, response)) {
+    response.set_content(reconstructJSON(size->channels, size->taps, *frequency, windows), "application/json");
+  }
 }
 
 
@@ -324,6 +569,7 @@ int main(int argc, char *argv[])
   }
   server.Get("/api/filter", handleFilter);
   server.Get("/api/channelize", handleChannelize);
+  server.Get("/api/reconstruct", handleReconstruct);
 
   if (!server.bind_to_port("127.0.0.1", *port)) {
     fprintf(stderr, "%s: cannot listen on port %u; is it in use? Try another: %s [port]\n", argv[0], *port, argv[0]);

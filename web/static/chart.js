@@ -92,8 +92,10 @@ export class LineChart {
     this.svg.addEventListener("keydown", event => this.key(event));
   }
 
-  // data: x: [], series: [{ name, color, y: [] }], yRange: [min, max],
+  // data: x: [], series: [{ name, color, y: [], reference, curve: [] }], yRange: [min, max],
   //       markers: [{ x, label }] (vertical reference lines), x2Labels: [{ x, label }]
+  // A reference is a thicker line. With a curve, y are dots and the curve is the line
+  // through them: evenly spaced points from the first dot to the last (not with zoom).
   draw(data) {
     this.data = data;
     const { x, series, yRange, markers = [] } = data;
@@ -143,14 +145,19 @@ export class LineChart {
       svg("text", { class: "tick", x: left ? mx - 6 : mx + 6, y: Y1 + 10, "text-anchor": left ? "end" : "start" }, this.svg, marker.label);
     }
     for (const s of series) {
-      let d = "";
+      let d = "", dots = "";
       const half = this.options.step ? (x[1] - x[0]) / 2 : 0;
-      for (let i = from; i <= to; i++) {
+      if (s.curve) {
+        const spacing = (full[1] - full[0]) / (s.curve.length - 1);
+        d = s.curve.map((v, i) => `${i ? "L" : "M"}${this.sx(full[0] + i * spacing).toFixed(2)} ${this.sy(v).toFixed(2)}`).join("");
+        dots = x.map((v, i) => `M${this.sx(v).toFixed(2)} ${this.sy(s.y[i]).toFixed(2)}h0`).join(""); // the round ends of lines without length
+      } else for (let i = from; i <= to; i++) {
         const y = this.sy(s.y[i]).toFixed(2);
         d += `${i > from ? "L" : "M"}${this.sx(x[i] - half).toFixed(2)} ${y}`;
         if (half) d += `L${this.sx(x[i] + half).toFixed(2)} ${y}`;
       }
-      svg("path", { class: "line", d, "clip-path": `url(#${this.clipId})`, style: `stroke: ${s.color}` }, this.svg);
+      svg("path", { class: s.reference ? "line reference" : "line", d, "clip-path": `url(#${this.clipId})`, style: `stroke: ${s.color}` }, this.svg);
+      if (dots) svg("path", { class: s.reference ? "dots reference" : "dots", d: dots, style: `stroke: ${s.color}` }, this.svg);
     }
 
     this.hover = svg("g", {}, this.svg);
