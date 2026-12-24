@@ -11,11 +11,14 @@ version: 1.0.0
 date-released: '2026-12-24'
 authors:
   - given-names: Rob
-    name-particle: van
-    family-names: Nieuwpoort
+    family-names: van Nieuwpoort # not name-particle: Zenodo drops it
     email: r.v.van.nieuwpoort@liacs.leidenuniv.nl
     affiliation: Leiden University
     orcid: 'https://orcid.org/0000-0002-2947-9444'
+identifiers:
+  - type: doi
+    value: 10.5281/zenodo.25606699
+    description: All versions of this software, on Zenodo
 repository-code: 'https://github.com/RvanNieuwpoort/polyphase-filter-bank-generator'
 url: 'https://github.com/RvanNieuwpoort/polyphase-filter-bank-generator'
 abstract: >-

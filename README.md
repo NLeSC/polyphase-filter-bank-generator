@@ -1,5 +1,7 @@
 # POLYPHASE FILTER BANK GENERATOR
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25606699.svg)](https://doi.org/10.5281/zenodo.25606699)
+
 Implemented by Rob V. van Nieuwpoort, http://www.vannieuwpoort.com/, at the Netherlands eScience center (https://www.esciencecenter.nl/) and currently Leiden University (https://liacs.leidenuniv.nl/).
 
 This program is a stand-alone version of the polyphase filter bank generator I designed and implemented for the LOFAR telescope (http://www.lofar.org/). This code generates the filter weights for polyphase filter banks with arbitrary numbers of channels, and with configurable windows.  Window types currently supported are: HAMMING, BLACKMAN, GAUSSIAN, and KAISER.  The original code is a part of the LOFAR real-time central processor (the correlator). The code is completely generic, and can be used for other telescopes, or even completely different signal processing applications as well.
@@ -150,7 +152,7 @@ In BibTeX:
 }
 ```
 
-The software itself is described in [CITATION.cff](CITATION.cff); on GitHub, "Cite this repository" in the sidebar gives a citation for it in APA and BibTeX format.
+The software itself is archived on Zenodo, with DOI [10.5281/zenodo.25606699](https://doi.org/10.5281/zenodo.25606699). This DOI always points to the latest version; the Zenodo page also lists a DOI for each version. The metadata is in [CITATION.cff](CITATION.cff).
 
 ## RELATED WORK: polyphase filter bank implementations on CPUs and GPUs.
 
