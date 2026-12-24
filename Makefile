@@ -14,6 +14,9 @@ HEADERS		= $(wildcard include/pfb/*.h) src/FFT.h
 GENERATOR	= demo/polyphase-filter-bank-generator
 RECONSTRUCTION	= demo/reconstruction-demo
 
+# The web demo, in web/. Not part of `all`: httplib.h takes a while to compile.
+WEB_DEMO	= web/pfb-web-demo
+
 all:	$(LIB) $(GENERATOR) $(RECONSTRUCTION)
 
 src/%.o:	src/%.cc $(HEADERS)
@@ -35,6 +38,12 @@ demo:	$(RECONSTRUCTION)
 demo/reconstruction.pdf:	$(RECONSTRUCTION) demo/reconstruction.gnuplot
 		cd demo && ./reconstruction-demo reconstruction.data && gnuplot reconstruction.gnuplot > reconstruction.pdf
 
+$(WEB_DEMO):	web/server.cc third_party/httplib/httplib.h $(LIB) $(HEADERS)
+		$(CC) $(CC_FLAGS) -isystem third_party/httplib -DPFB_WEB_ROOT='"$(CURDIR)/web/static"' web/server.cc $(LIB) -o $@ $(CC_LINK_FLAGS)
+
+web-demo:	$(WEB_DEMO)
+		./$(WEB_DEMO)
+
 tests/run_tests:	tests/run_tests.cc $(LIB) $(HEADERS)
 		$(CC) $(CC_FLAGS) tests/run_tests.cc $(LIB) -o $@ $(CC_LINK_FLAGS)
 
@@ -49,6 +58,6 @@ plot:	$(GENERATOR)
 	cd demo && gnuplot example.gnuplot > example.pdf
 
 clean:
-	rm -f src/*.o $(LIB) *~ $(GENERATOR) $(RECONSTRUCTION) tests/run_tests demo/reconstruction.data demo/reconstruction.pdf demo/*-example.data demo/example.pdf
+	rm -f src/*.o $(LIB) *~ $(GENERATOR) $(RECONSTRUCTION) $(WEB_DEMO) tests/run_tests demo/reconstruction.data demo/reconstruction.pdf demo/*-example.data demo/example.pdf
 
-.PHONY: all demo test plot clean
+.PHONY: all demo web-demo test plot clean

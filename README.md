@@ -68,7 +68,7 @@ cmake --install build --prefix /usr/local
 ```
 
 Add `-DBUILD_SHARED_LIBS=ON` for a shared library instead of a static one. The options
-`PFB_BUILD_TESTS`, `PFB_BUILD_DEMOS` and `PFB_INSTALL` turn the parts on and off.
+`PFB_BUILD_TESTS`, `PFB_BUILD_DEMOS`, `PFB_BUILD_WEB_DEMO` (off by default) and `PFB_INSTALL` turn the parts on and off.
 
 For a quick build in this directory, just type `make`. This builds `src/libpfb.a` and the demo programs in
 the demo directory, including one called `polyphase-filter-bank-generator`.
@@ -151,6 +151,16 @@ It does this twice, with the same generated filter:
 
 `make demo/reconstruction.pdf` plots the reconstruction error for the chirp against frequency
 (needs gnuplot).
+
+## Web demo: explore the filter in a browser
+
+Type `make web-demo` and open http://localhost:8080/ in a browser. The page shows the frequency response
+and the coefficients of the prototype filter, and updates them while you change the number of channels,
+the number of taps and the window. The library computes everything, in a small local web server that only
+listens on your own machine. For another port, run `./web/pfb-web-demo [port]`.
+
+The server uses [cpp-httplib](https://github.com/yhirose/cpp-httplib) (MIT license), which is included in
+`third_party/httplib`.
 
 ## Visualizing the output
 

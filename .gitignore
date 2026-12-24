@@ -5,6 +5,7 @@ build/
 polyphase-filter-bank-generator
 tests/run_tests
 demo/reconstruction-demo
+web/pfb-web-demo
 demo/reconstruction.data
 demo/reconstruction.pdf
 demo/*-example.data

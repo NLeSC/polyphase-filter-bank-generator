@@ -1,0 +1,192 @@
+// The server of the web demo: it serves the page in web/static, and computes
+// the data for its plots with the pfb library.
+//
+// Usage: pfb-web-demo [port]
+//
+// It listens on this machine only (127.0.0.1).
+//
+//   GET /api/filter?channels=32&taps=16
+//     The prototype filter for each window type, and its frequency response:
+//     { "channels", "taps", "pointsPerChannel",
+//       "windows": [ { "name", "coefficients": [...], "response": [...],
+//                      "edge", "nextCentre", "worstBeyond" } ] }
+//     response[i] is the gain in dB, relative to the gain at frequency 0, at
+//     i / pointsPerChannel channel widths from the channel centre.
+
+#include "pfb/FFTWPlannerLock.h"
+#include "pfb/FilterBank.h"
+
+#include "httplib.h"
+
+#include <fftw3.h>
+
+#include <algorithm>
+#include <charconv>
+#include <cmath>
+#include <complex>
+#include <cstdio>
+#include <cstdlib>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <vector>
+
+using namespace std;
+using namespace pfb;
+
+
+// Limits on what a request can ask for, to keep the page responsive.
+static const unsigned MIN_CHANNELS = 4, MAX_CHANNELS = 1024;
+static const unsigned MIN_TAPS = 4, MAX_TAPS = 256;
+static const unsigned MAX_COEFFICIENTS = 16384;
+
+// The part of the response that is sent, in channel widths.
+static const unsigned RESPONSE_RANGE = 4;
+
+static const double MIN_DB = -200.0;
+
+
+static optional<unsigned> parseUnsigned(const string &text)
+{
+  unsigned value = 0;
+  auto [end, error] = from_chars(text.data(), text.data() + text.size(), value);
+  if (error != errc() || end != text.data() + text.size()) {
+    return nullopt;
+  }
+  return value;
+}
+
+
+// The gain of the filter in dB relative to frequency 0, at frequencies
+// i / size cycles per sample, for i = 0 .. size / 2.
+static vector<double> responseInDB(const vector<float> &filter, unsigned size)
+{
+  vector<float> in(size, 0.0f);
+  vector<complex<float>> out(size / 2 + 1);
+
+  fftwf_plan plan;
+  {
+    lock_guard<mutex> lock(fftwPlannerMutex());
+    plan = fftwf_plan_dft_r2c_1d(size, in.data(), reinterpret_cast<fftwf_complex *>(out.data()), FFTW_ESTIMATE);
+  }
+  if (plan == nullptr) {
+    throw runtime_error("cannot create an FFTW plan");
+  }
+  copy(filter.begin(), filter.end(), in.begin());
+  fftwf_execute(plan);
+  {
+    lock_guard<mutex> lock(fftwPlannerMutex());
+    fftwf_destroy_plan(plan);
+  }
+
+  vector<double> dB(out.size());
+  const double reference = abs(out[0]);
+  for (size_t i = 0; i < out.size(); i++) {
+    dB[i] = max(MIN_DB, 20.0 * log10(abs(out[i]) / reference));
+  }
+  return dB;
+}
+
+
+static void append(string &json, const char *format, double value)
+{
+  char text[40];
+  snprintf(text, sizeof text, format, value);
+  json += text;
+}
+
+
+template <typename T>
+static void appendArray(string &json, const char *format, const T *values, size_t size)
+{
+  json += '[';
+  for (size_t i = 0; i < size; i++) {
+    if (i > 0) json += ',';
+    append(json, format, values[i]);
+  }
+  json += ']';
+}
+
+
+static string filterJSON(unsigned channels, unsigned taps)
+{
+  // A multiple of channels, so that channel edges and centres fall exactly on
+  // a point, and at least four points per side lobe.
+  const unsigned pointsPerChannel = max(128u, 4 * taps);
+  const unsigned size = channels * pointsPerChannel;
+
+  string json = "{\"channels\":" + to_string(channels) + ",\"taps\":" + to_string(taps)
+              + ",\"pointsPerChannel\":" + to_string(pointsPerChannel) + ",\"windows\":[";
+
+  bool first = true;
+  for (WindowType window : { WindowType::Hamming, WindowType::Blackman, WindowType::Gaussian, WindowType::Kaiser }) {
+    const vector<float> filter = FilterBank(channels, taps, window).getPrototypeFilter();
+    const vector<double> dB = responseInDB(filter, size);
+    const size_t nrPoints = min<size_t>(dB.size(), RESPONSE_RANGE * pointsPerChannel + 1);
+
+    if (!first) json += ',';
+    first = false;
+    json += string("{\"name\":\"") + toString(window) + "\",\"coefficients\":";
+    appendArray(json, "%.9g", filter.data(), filter.size());
+    json += ",\"response\":";
+    appendArray(json, "%.2f", dB.data(), nrPoints);
+    json += ",\"edge\":";
+    append(json, "%.2f", dB[pointsPerChannel / 2]);
+    json += ",\"nextCentre\":";
+    append(json, "%.2f", dB[pointsPerChannel]);
+    json += ",\"worstBeyond\":"; // up to the Nyquist frequency, not only what is sent
+    append(json, "%.2f", *max_element(dB.begin() + pointsPerChannel, dB.end()));
+    json += '}';
+  }
+  return json + "]}";
+}
+
+
+static void handleFilter(const httplib::Request &request, httplib::Response &response)
+{
+  const auto channels = parseUnsigned(request.get_param_value("channels"));
+  const auto taps = parseUnsigned(request.get_param_value("taps"));
+
+  if (!channels || *channels < MIN_CHANNELS || *channels > MAX_CHANNELS || *channels % 2 != 0
+      || !taps || *taps < MIN_TAPS || *taps > MAX_TAPS || *channels * *taps > MAX_COEFFICIENTS) {
+    response.status = 400;
+    response.set_content("channels must be even and from " + to_string(MIN_CHANNELS) + " to " + to_string(MAX_CHANNELS)
+                         + ", taps from " + to_string(MIN_TAPS) + " to " + to_string(MAX_TAPS)
+                         + ", and channels * taps at most " + to_string(MAX_COEFFICIENTS) + "\n", "text/plain");
+    return;
+  }
+  response.set_content(filterJSON(*channels, *taps), "application/json");
+}
+
+
+int main(int argc, char *argv[])
+{
+  const auto port = argc == 1 ? optional<unsigned>(8080) : argc == 2 ? parseUnsigned(argv[1]) : nullopt;
+  if (!port || *port < 1 || *port > 65535) {
+    fprintf(stderr, "Usage: %s [port]\n", argv[0]);
+    return EXIT_FAILURE;
+  }
+
+  httplib::Server server;
+
+  // httplib's default lets two servers share a port; we want an error instead.
+  server.set_socket_options([](socket_t socket) {
+    int yes = 1;
+    setsockopt(socket, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof yes);
+  });
+
+  // PFB_WEB_ROOT is the directory with the page; the build defines it.
+  if (!server.set_mount_point("/", PFB_WEB_ROOT, { { "Cache-Control", "no-cache" } })) {
+    fprintf(stderr, "%s: cannot find the web page in %s\n", argv[0], PFB_WEB_ROOT);
+    return EXIT_FAILURE;
+  }
+  server.Get("/api/filter", handleFilter);
+
+  if (!server.bind_to_port("127.0.0.1", *port)) {
+    fprintf(stderr, "%s: cannot listen on port %u; is it in use? Try another: %s [port]\n", argv[0], *port, argv[0]);
+    return EXIT_FAILURE;
+  }
+  printf("Open http://localhost:%u/ in a browser. Press Ctrl-C to stop.\n", *port);
+  fflush(stdout);
+  return server.listen_after_bind() ? EXIT_SUCCESS : EXIT_FAILURE;
+}

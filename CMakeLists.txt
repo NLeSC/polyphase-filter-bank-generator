@@ -14,6 +14,7 @@ project(pfb
 
 option(PFB_BUILD_TESTS "Build the tests" ${PROJECT_IS_TOP_LEVEL})
 option(PFB_BUILD_DEMOS "Build the demo programs" ${PROJECT_IS_TOP_LEVEL})
+option(PFB_BUILD_WEB_DEMO "Build the web demo (a small local web server)" OFF)
 option(PFB_INSTALL "Install the library, headers and CMake package" ${PROJECT_IS_TOP_LEVEL})
 
 include(GNUInstallDirs)
@@ -68,6 +69,13 @@ if(PFB_BUILD_DEMOS)
   target_link_libraries(polyphase-filter-bank-generator PRIVATE pfb::pfb)
   add_executable(reconstruction-demo demo/ReconstructionDemo.cc)
   target_link_libraries(reconstruction-demo PRIVATE pfb::pfb)
+endif()
+
+if(PFB_BUILD_WEB_DEMO)
+  add_executable(pfb-web-demo web/server.cc)
+  target_link_libraries(pfb-web-demo PRIVATE pfb::pfb FFTW3f::fftw3f Threads::Threads)
+  target_include_directories(pfb-web-demo SYSTEM PRIVATE third_party/httplib)
+  target_compile_definitions(pfb-web-demo PRIVATE PFB_WEB_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/web/static")
 endif()
 
 # ------------------------------------------------------------------ install
